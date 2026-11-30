@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gulala — Dashboard Local de Menú, Clientes y Finanzas</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barra lateral de navegación -->
+    <aside class="sidebar" aria-label="Navegación principal">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">G</div>
+        <div class="brand-text">
+          <strong>Gulala</strong>
+          <span>Panel Local</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="nav-btn active" data-tab="menu" role="tab" aria-selected="true">
+          <span class="nav-icon" aria-hidden="true">🍽️</span>
+          <span class="nav-label">
+            <strong>Menú</strong>
+            <small>Productos y comandas</small>
+          </span>
+        </button>
+        <button class="nav-btn" data-tab="lista" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">👥</span>
+          <span class="nav-label">
+            <strong>Lista</strong>
+            <small>Usuarios y notas</small>
+          </span>
+        </button>
+        <button class="nav-btn" data-tab="finanzas" role="tab" aria-selected="false">
+          <span class="nav-icon" aria-hidden="true">📊</span>
+          <span class="nav-label">
+            <strong>Ganancias</strong>
+            <small>Ingresos y presupuesto</small>
+          </span>
+        </button>
+      </nav>
+
+      <div class="sidebar-summary" id="sidebarSummary">
+        <div class="summary-chip">
+          <span>Balance hoy</span>
+          <strong id="sidebarTodayNet">$0.00</strong>
+        </div>
+        <div class="summary-chip">
+          <span>Comandas hoy</span>
+          <strong id="sidebarTodayOrders">0</strong>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-ghost btn-sm full-width" id="btnToggleTheme" title="Cambiar tema claro/oscuro">
+          🌓 Cambiar tema
+        </button>
+        <button class="btn btn-ghost btn-sm full-width" id="btnBackupModal" title="Exportar o importar copia de seguridad local">
+          💾 Respaldo JSON
+        </button>
+      </div>
+    </aside>
+
+    <!-- Contenido principal -->
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Menú y Comandas</h1>
+          <p id="pageSubtitle" class="muted">Personaliza productos, arma comandas y registra ventas al instante.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="date-pill" id="currentDateBadge"></span>
+        </div>
+      </header>
+
+      <!-- ==================== SECCIÓN 1: MENÚ ==================== -->
+      <section id="tab-menu" class="tab-panel active" role="tabpanel">
+        <div class="menu-layout">
+          <!-- Columna izquierda: Catálogo editable -->
+          <div class="menu-catalog-area">
+            <div class="toolbar">
+              <div class="segmented" id="menuCategoryTabs" role="group" aria-label="Categorías del menú">
+                <button class="seg-btn active" data-cat="todos">Todos</button>
+                <button class="seg-btn" data-cat="comida">Comida</button>
+                <button class="seg-btn" data-cat="bebida">Bebida</button>
+                <button class="seg-btn" data-cat="combos">Combos</button>
+              </div>
+              <div class="toolbar-right">
+                <input type="search" id="menuSearchInput" class="input search-input" placeholder="Buscar producto..." />
+                <button class="btn btn-secondary" id="btnManageOptions">⚙️ Opciones globales</button>
+                <button class="btn btn-primary" id="btnNewProduct">+ Nuevo producto</button>
+              </div>
+            </div>
+
+            <div id="menuGrid" class="menu-grid"></div>
+          </div>
+
+          <!-- Columna derecha: Comanda activa -->
+          <aside class="order-panel card" aria-label="Comanda actual">
+            <div class="order-header">
+              <div>
+                <h2>Comanda actual</h2>
+                <span class="muted small" id="orderNumberPreview">Nueva orden</span>
+              </div>
+              <button class="btn btn-ghost btn-xs" id="btnViewRecentOrders">Historial hoy</button>
+            </div>
+
+            <div class="order-meta">
+              <div class="field">
+                <label for="orderCustomerSelect">Cliente / Referencia</label>
+                <select id="orderCustomerSelect" class="input">
+                  <option value="">Cliente de paso / Mostrador</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="orderTableNote">Mesa o referencia rápida</label>
+                <input type="text" id="orderTableNote" class="input" placeholder="Ej: Mesa 4, Para llevar..." />
+              </div>
+            </div>
+
+            <div id="orderItemsList" class="order-items-list">
+              <!-- Ítems de comanda -->
+            </div>
+
+            <div class="order-footer">
+              <div class="order-totals">
+                <div class="total-row">
+                  <span>Subtotal</span>
+                  <span id="orderSubtotal">$0.00</span>
+                </div>
+                <div class="total-row discount-row">
+                  <label for="orderDiscountInput">Descuento ($)</label>
+                  <input type="number" id="orderDiscountInput" class="input input-xs" min="0" step="0.5" value="0" />
+                </div>
+                <div class="total-row grand-total">
+                  <strong>Total</strong>
+                  <strong id="orderTotal">$0.00</strong>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="orderPaymentMethod">Método de pago</label>
+                <select id="orderPaymentMethod" class="input">
+                  <option value="Efectivo">Efectivo</option>
+                  <option value="Tarjeta">Tarjeta</option>
+                  <option value="Transferencia">Transferencia</option>
+                </select>
+              </div>
+
+              <div class="order-actions">
+                <button class="btn btn-ghost" id="btnClearOrder">Vaciar</button>
+                <button class="btn btn-success flex-1" id="btnCheckoutOrder">✅ Generar y cobrar</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==================== SECCIÓN 2: LISTA DE USUARIOS ==================== -->
+      <section id="tab-lista" class="tab-panel" role="tabpanel">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <input type="search" id="userSearchInput" class="input search-input" placeholder="Buscar usuario, teléfono o anotación..." />
+            <select id="userTagFilter" class="input">
+              <option value="todos">Todas las etiquetas</option>
+              <option value="Frecuente">Frecuente</option>
+              <option value="VIP">VIP</option>
+              <option value="Pendiente">Con saldo / Pendiente</option>
+              <option value="Nuevo">Nuevo</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" id="btnNewUser">+ Nuevo usuario</button>
+        </div>
+
+        <div class="users-layout">
+          <div class="card users-list-card">
+            <div class="card-header">
+              <h2>Usuarios registrados <span class="badge" id="usersCountBadge">0</span></h2>
+            </div>
+            <div id="usersList" class="users-list"></div>
+          </div>
+
+          <div class="card user-detail-card" id="userDetailPanel">
+            <!-- Detalle del usuario y anotaciones -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SECCIÓN 3: GANANCIAS Y PRESUPUESTO ==================== -->
+      <section id="tab-finanzas" class="tab-panel" role="tabpanel">
+        <div class="toolbar">
+          <div class="segmented" id="financePeriodTabs" role="group" aria-label="Período financiero">
+            <button class="seg-btn active" data-period="today">Hoy</button>
+            <button class="seg-btn" data-period="week">Últimos 7 días</button>
+            <button class="seg-btn" data-period="month">Este mes</button>
+            <button class="seg-btn" data-period="all">Histórico</button>
+            <button class="seg-btn" data-period="custom">Día específico</button>
+          </div>
+          <div class="toolbar-right">
+            <input type="date" id="financeCustomDate" class="input hidden" />
+            <button class="btn btn-secondary" id="btnBudgetSettings">🎯 Configurar presupuesto</button>
+            <button class="btn btn-success-outline" id="btnAddIncome">+ Ingreso manual</button>
+            <button class="btn btn-danger" id="btnAddExpense">+ Registrar gasto</button>
+          </div>
+        </div>
+
+        <!-- Tarjetas KPI -->
+        <div class="kpi-grid" id="financeKpiGrid"></div>
+
+        <!-- Gráfico + Ayuda de presupuesto -->
+        <div class="finance-middle-grid">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="chartTitle">Evolución de ingresos y gastos</h2>
+                <p class="muted small" id="chartSubtitle">Comparativa histórica reciente</p>
+              </div>
+            </div>
+            <div id="financeChartContainer" class="chart-container"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Asistente de presupuesto</h2>
+                <p class="muted small">Control de gastos por categoría y metas</p>
+              </div>
+            </div>
+            <div id="budgetAssistantContainer" class="budget-assistant"></div>
+          </div>
+        </div>
+
+        <!-- Historial de movimientos -->
+        <div class="card">
+          <div class="card-header table-header">
+            <div>
+              <h2>Movimientos del período</h2>
+              <p class="muted small" id="movementsCountText">0 registros</p>
+            </div>
+            <div class="toolbar-right">
+              <select id="movementTypeFilter" class="input">
+                <option value="todos">Todos</option>
+                <option value="ingreso">Solo ingresos</option>
+                <option value="gasto">Solo gastos</option>
+              </select>
+              <input type="search" id="movementSearchInput" class="input search-input" placeholder="Buscar concepto o categoría..." />
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Fecha / Hora</th>
+                  <th>Tipo</th>
+                  <th>Categoría</th>
+                  <th>Concepto</th>
+                  <th class="text-right">Monto</th>
+                  <th class="text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="movementsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL REUTILIZABLE ==================== -->
+  <div id="modalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog" id="modalDialog">
+      <div class="modal-header">
+        <h2 id="modalTitle">Título</h2>
+        <button class="btn-icon" id="modalCloseBtn" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Contenedor de notificaciones toast -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script defer src="storage.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
