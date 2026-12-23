@@ -1,78 +1,85 @@
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget,
-    QTableWidgetItem, QMessageBox, QHeaderView, QAbstractItemView, QWidget as QW,
-    QFrame, QGridLayout, QComboBox, QLineEdit
+    QTableWidgetItem, QMessageBox, QHeaderView, QAbstractItemView,
+    QFrame, QGridLayout, QComboBox, QLineEdit,
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 
 from database.connection import get_connection
 from ui.customer_dialog import CustomerDialog
+from config import (
+    COLOR_ORANGE, COLOR_YELLOW, COLOR_CREAM, COLOR_CREAM_LIGHT, COLOR_BORDER,
+    COLOR_BROWN, COLOR_BROWN_MUTED,
+    BTN_PRIMARY_QSS, BTN_ICON_EDIT_QSS, BTN_ICON_DEL_QSS, format_money,
+)
 
 
 class CustomersView(QWidget):
     """Vista CLIENTES: listado, alta/edición/borrado, filtros y estadísticas de puntos."""
 
+    clientes_modificados = pyqtSignal()
+
     def __init__(self):
         super().__init__()
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(16)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(14)
 
-        # ---------------------------------------------------------------
-        # Zona superior: estadísticas y filtros (equivalente a categorías en Ventas)
-        # ---------------------------------------------------------------
+        # Encabezado
+        head = QHBoxLayout()
+        title = QLabel("CLIENTES")
+        title.setStyleSheet(f"font-size: 18px; font-weight: 900; color: {COLOR_BROWN};")
+        lbl_live = QLabel("● Actualización automática")
+        lbl_live.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {COLOR_ORANGE}; background: {COLOR_CREAM}; "
+            f"padding: 3px 10px; border-radius: 10px;"
+        )
+        head.addWidget(title)
+        head.addSpacing(10)
+        head.addWidget(lbl_live)
+        head.addStretch()
+        layout.addLayout(head)
+
+        # Estadísticas superiores
         stats_frame = QFrame()
-        stats_frame.setStyleSheet("""
-            QFrame {
-                background: #f8fafc;
-                border: 1px solid #e2e8f0;
-                border-radius: 10px;
-            }
+        stats_frame.setStyleSheet(f"""
+            QFrame {{
+                background: {COLOR_CREAM_LIGHT};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 12px;
+            }}
         """)
         stats_layout = QGridLayout(stats_frame)
-        stats_layout.setContentsMargins(16, 14, 16, 14)
-        stats_layout.setSpacing(16)
+        stats_layout.setContentsMargins(14, 12, 14, 12)
+        stats_layout.setSpacing(12)
 
         self.lbl_total_clientes = QLabel("0")
         self.lbl_clientes_con_puntos = QLabel("0")
         self.lbl_top_puntos = QLabel("—")
         self.lbl_top_frecuente = QLabel("—")
 
-        stats_layout.addWidget(self._stat_card("Total clientes", self.lbl_total_clientes), 0, 0)
-        stats_layout.addWidget(self._stat_card("Con puntos acumulados", self.lbl_clientes_con_puntos), 0, 1)
-        stats_layout.addWidget(self._stat_card("Más puntos", self.lbl_top_puntos), 0, 2)
-        stats_layout.addWidget(self._stat_card("Más frecuente", self.lbl_top_frecuente), 0, 3)
+        stats_layout.addWidget(self._stat_card("Total clientes", self.lbl_total_clientes, COLOR_ORANGE), 0, 0)
+        stats_layout.addWidget(self._stat_card("Con puntos", self.lbl_clientes_con_puntos, COLOR_YELLOW), 0, 1)
+        stats_layout.addWidget(self._stat_card("Más puntos", self.lbl_top_puntos, COLOR_BROWN), 0, 2)
+        stats_layout.addWidget(self._stat_card("Más frecuente", self.lbl_top_frecuente, COLOR_ORANGE), 0, 3)
 
         layout.addWidget(stats_frame)
 
         # Filtros rápidos
         filtros = QHBoxLayout()
+        filtros.setSpacing(10)
         self.edit_buscar = QLineEdit()
-        self.edit_buscar.setPlaceholderText("Buscar por nombre o DNI...")
-        self.edit_buscar.setFixedWidth(260)
+        self.edit_buscar.setPlaceholderText("Buscar por nombre, DNI o WhatsApp...")
+        self.edit_buscar.setMinimumWidth(260)
         self.edit_buscar.textChanged.connect(self._cargar_clientes)
 
         self.combo_filtro = QComboBox()
-        self.combo_filtro.addItems([
-            "Todos",
-            "Con puntos > 0",
-            "Sin puntos",
-        ])
+        self.combo_filtro.addItems(["Todos", "Con puntos > 0", "Sin puntos"])
         self.combo_filtro.currentIndexChanged.connect(self._cargar_clientes)
 
         btn_add = QPushButton("+ Agregar cliente")
         btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_add.setStyleSheet("""
-            QPushButton {
-                background: #EA580C;
-                color: #fff;
-                font-weight: 600;
-                padding: 8px 16px;
-                border-radius: 6px;
-                font-size: 13px;
-            }
-            QPushButton:hover { background: #C2410C; }
-        """)
+        btn_add.setStyleSheet(BTN_PRIMARY_QSS)
         btn_add.clicked.connect(self._agregar_cliente)
 
         filtros.addWidget(self.edit_buscar)
@@ -81,9 +88,7 @@ class CustomersView(QWidget):
         filtros.addWidget(btn_add)
         layout.addLayout(filtros)
 
-        # ---------------------------------------------------------------
         # Tabla de clientes
-        # ---------------------------------------------------------------
         self.table = QTableWidget()
         self.table.setColumnCount(7)
         self.table.setHorizontalHeaderLabels([
@@ -100,28 +105,38 @@ class CustomersView(QWidget):
         self._cargar_clientes()
 
     # ------------------------------------------------------------------
-    def _stat_card(self, titulo, valor_label):
+    def _stat_card(self, titulo, valor_label, accent):
         card = QFrame()
-        card.setStyleSheet("""
-            QFrame {
-                background: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 8px;
-                padding: 10px;
-            }
+        card.setStyleSheet(f"""
+            QFrame {{
+                background: #FFFFFF;
+                border: 1px solid {COLOR_BORDER};
+                border-top: 3px solid {accent};
+                border-radius: 9px;
+            }}
         """)
         cl = QVBoxLayout(card)
-        cl.setContentsMargins(8, 6, 8, 6)
-        lbl_t = QLabel(titulo)
-        lbl_t.setStyleSheet("font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase;")
+        cl.setContentsMargins(10, 8, 10, 8)
+        cl.setSpacing(2)
+        lbl_t = QLabel(titulo.upper())
+        lbl_t.setStyleSheet(
+            f"font-size: 10px; color: {COLOR_BROWN_MUTED}; font-weight: 800; border: none; background: transparent;"
+        )
         lbl_t.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        valor_label.setStyleSheet("font-size: 18px; font-weight: 800; color: #0f172a;")
+        valor_label.setStyleSheet(
+            f"font-size: 16px; font-weight: 900; color: {COLOR_BROWN}; border: none; background: transparent;"
+        )
         valor_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        valor_label.setWordWrap(True)
         cl.addWidget(lbl_t)
         cl.addWidget(valor_label)
         return card
 
     # ------------------------------------------------------------------
+    def recargar(self):
+        """Recarga estadísticas y tabla manteniendo filtros activos."""
+        self._cargar_clientes()
+
     def _cargar_clientes(self):
         conn = get_connection()
         cur = conn.cursor()
@@ -137,8 +152,8 @@ class CustomersView(QWidget):
         where = []
         busqueda = self.edit_buscar.text().strip()
         if busqueda:
-            where.append("(c.nombre LIKE ? OR c.dni LIKE ?)")
-            params.extend([f"%{busqueda}%", f"%{busqueda}%"])
+            where.append("(c.nombre LIKE ? OR c.dni LIKE ? OR COALESCE(c.whatsapp, '') LIKE ?)")
+            params.extend([f"%{busqueda}%", f"%{busqueda}%", f"%{busqueda}%"])
         filtro = self.combo_filtro.currentText()
         if filtro == "Con puntos > 0":
             where.append("c.puntos_acumulados > 0")
@@ -149,17 +164,13 @@ class CustomersView(QWidget):
         query += " GROUP BY c.id ORDER BY c.puntos_acumulados DESC, c.nombre ASC"
 
         clientes = cur.execute(query, params).fetchall()
-        conn.close()
 
-        # Estadísticas superiores
-        conn2 = get_connection()
-        cur2 = conn2.cursor()
-        total = cur2.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
-        con_puntos = cur2.execute("SELECT COUNT(*) FROM customers WHERE puntos_acumulados > 0").fetchone()[0]
-        top_puntos = cur2.execute(
+        total = cur.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
+        con_puntos = cur.execute("SELECT COUNT(*) FROM customers WHERE puntos_acumulados > 0").fetchone()[0]
+        top_puntos = cur.execute(
             "SELECT nombre, puntos_acumulados FROM customers WHERE puntos_acumulados > 0 ORDER BY puntos_acumulados DESC LIMIT 1"
         ).fetchone()
-        top_freq = cur2.execute("""
+        top_freq = cur.execute("""
             SELECT c.nombre, COUNT(o.id) AS compras
             FROM customers c
             JOIN orders o ON o.customer_id = c.id AND o.estado = 'pagada'
@@ -167,7 +178,7 @@ class CustomersView(QWidget):
             ORDER BY compras DESC, c.nombre ASC
             LIMIT 1
         """).fetchone()
-        conn2.close()
+        conn.close()
 
         self.lbl_total_clientes.setText(str(total))
         self.lbl_clientes_con_puntos.setText(str(con_puntos))
@@ -175,41 +186,47 @@ class CustomersView(QWidget):
             f"{top_puntos['nombre']} ({top_puntos['puntos_acumulados']} pts)" if top_puntos else "—"
         )
         self.lbl_top_frecuente.setText(
-            f"{top_freq['nombre']} ({top_freq['compras']} compras)" if top_freq else "—"
+            f"{top_freq['nombre']} ({top_freq['compras']})" if top_freq else "—"
         )
 
-        # Tabla
+        self.table.clearContents()
+        self.table.setRowCount(0)
         self.table.setRowCount(len(clientes))
         for i, c in enumerate(clientes):
-            self.table.setItem(i, 0, QTableWidgetItem(c["nombre"] or ""))
+            item_nom = QTableWidgetItem(c["nombre"] or "")
+            item_nom.setData(Qt.ItemDataRole.UserRole, c["id"])
+            self.table.setItem(i, 0, item_nom)
             self.table.setItem(i, 1, QTableWidgetItem(c["dni"] or ""))
             self.table.setItem(i, 2, QTableWidgetItem(c["whatsapp"] or "—"))
-            self.table.setItem(i, 3, QTableWidgetItem(str(c["puntos_acumulados"] or 0)))
-            self.table.setItem(i, 4, QTableWidgetItem(str(c["compras"])))
-            self.table.setItem(i, 5, QTableWidgetItem(
-                f"${c['gastado']:,}".replace(",", ".")
-            ))
-            self.table.setItem(i, 6, QTableWidgetItem(str(c["id"])))
+
+            item_pts = QTableWidgetItem(str(c["puntos_acumulados"] or 0))
+            item_pts.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.table.setItem(i, 3, item_pts)
+
+            item_comp = QTableWidgetItem(str(c["compras"]))
+            item_comp.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.table.setItem(i, 4, item_comp)
+
+            item_gasto = QTableWidgetItem(format_money(c["gastado"] or 0))
+            item_gasto.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(i, 5, item_gasto)
 
             btn_edit = QPushButton("✏️")
+            btn_edit.setToolTip("Editar cliente")
             btn_edit.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn_edit.setStyleSheet("""
-                QPushButton { background: transparent; border: none; font-size: 15px; padding: 4px; }
-                QPushButton:hover { color: #d97706; }
-            """)
+            btn_edit.setStyleSheet(BTN_ICON_EDIT_QSS)
             btn_edit.clicked.connect(lambda _, cid=c["id"]: self._editar_cliente(cid))
 
             btn_del = QPushButton("🗑️")
+            btn_del.setToolTip("Eliminar cliente")
             btn_del.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn_del.setStyleSheet("""
-                QPushButton { background: transparent; border: none; color: #dc2626; font-size: 15px; padding: 4px; }
-                QPushButton:hover { color: #b91c1c; }
-            """)
+            btn_del.setStyleSheet(BTN_ICON_DEL_QSS)
             btn_del.clicked.connect(lambda _, cid=c["id"]: self._borrar_cliente(cid))
 
-            actions_widget = QW()
+            actions_widget = QWidget()
+            actions_widget.setStyleSheet("background: transparent;")
             actions_layout = QHBoxLayout(actions_widget)
-            actions_layout.setContentsMargins(0, 0, 0, 0)
+            actions_layout.setContentsMargins(4, 2, 4, 2)
             actions_layout.setSpacing(6)
             actions_layout.addWidget(btn_edit)
             actions_layout.addWidget(btn_del)
@@ -221,30 +238,33 @@ class CustomersView(QWidget):
         dlg = CustomerDialog(self)
         if dlg.exec():
             self._cargar_clientes()
+            self.clientes_modificados.emit()
 
     def _editar_cliente(self, customer_id):
         dlg = CustomerDialog(self, customer_id)
         if dlg.exec():
             self._cargar_clientes()
+            self.clientes_modificados.emit()
 
     def _borrar_cliente(self, customer_id):
         conn = get_connection()
-        cur = conn.cursor()
-        tiene_ordenes = cur.execute(
+        tiene_ordenes = conn.execute(
             "SELECT COUNT(*) FROM orders WHERE customer_id=?", (customer_id,)
         ).fetchone()[0]
         conn.close()
 
         if tiene_ordenes > 0:
             QMessageBox.warning(
-                self, "No se puede eliminar",
+                self,
+                "No se puede eliminar",
                 "Este cliente tiene órdenes vinculadas. No se puede borrar.\n"
-                "Edite sus datos en su lugar."
+                "Edite sus datos en su lugar.",
             )
             return
 
         reply = QMessageBox.question(
-            self, "Eliminar cliente",
+            self,
+            "Eliminar cliente",
             "¿Está seguro de eliminar este cliente?\nEsta acción no se puede deshacer.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -258,6 +278,7 @@ class CustomersView(QWidget):
             cur.execute("DELETE FROM customers WHERE id=?", (customer_id,))
             conn.commit()
             self._cargar_clientes()
+            self.clientes_modificados.emit()
         except Exception as e:
             conn.rollback()
             QMessageBox.warning(self, "Error", f"No se pudo eliminar: {e}")

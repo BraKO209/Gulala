@@ -2,3 +2,13 @@
 Thumbs.db
 desktop.ini
 *.log
+build/
+dist/*
+!dist/GULALA.exe
+__pycache__/
+*.pyc
+gulala/backups/
+gulala/respaldos_pdf/
+gulala/respaldo_*.pdf
+*.db-wal
+*.db-shm

@@ -7,52 +7,49 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QGuiApplication
 
 from database.connection import get_connection
-from config import COLOR_PRIMARIO, COLOR_PRIMARIO_HOVER, format_money
+from config import (
+    COLOR_ORANGE, COLOR_ORANGE_HOVER, COLOR_YELLOW, COLOR_YELLOW_SOFT,
+    COLOR_CREAM, COLOR_CREAM_LIGHT, COLOR_BORDER, COLOR_BORDER_STRONG,
+    COLOR_BROWN, COLOR_BROWN_MUTED, format_money,
+)
 
 
-# ---------------------------------------------------------------------------
-# Estilos del diálogo (opciones tipo "chip" con borde naranja, como la referencia)
-# ---------------------------------------------------------------------------
-_OPCION_QSS = """
-QCheckBox, QRadioButton {
+_OPCION_QSS = f"""
+QCheckBox, QRadioButton {{
     font-size: 12px;
     font-weight: 700;
     spacing: 6px;
-    padding: 5px 10px;
-    border: 1px solid #FDBA74;
-    border-radius: 6px;
+    padding: 6px 10px;
+    border: 1.5px solid {COLOR_BORDER};
+    border-radius: 7px;
     background: #FFFFFF;
-    color: #7C2D12;
-}
-QCheckBox:hover, QRadioButton:hover { border-color: #F97316; }
-QCheckBox:checked, QRadioButton:checked {
-    background: #FFF1E8;
-    border-color: #F97316;
-    color: #C2410C;
-}
-QCheckBox::indicator {
+    color: {COLOR_BROWN};
+}}
+QCheckBox:hover, QRadioButton:hover {{ border-color: {COLOR_ORANGE}; }}
+QCheckBox:checked, QRadioButton:checked {{
+    background: {COLOR_CREAM};
+    border-color: {COLOR_ORANGE};
+    color: {COLOR_BROWN};
+}}
+QCheckBox::indicator {{
     width: 15px; height: 15px;
-    border: 2px solid #FB923C;
+    border: 2px solid {COLOR_BORDER_STRONG};
     border-radius: 4px;
     background: #FFFFFF;
-}
-QCheckBox::indicator:checked { background: #EA580C; border-color: #EA580C; }
-QRadioButton::indicator {
+}}
+QCheckBox::indicator:checked {{ background: {COLOR_ORANGE}; border-color: {COLOR_ORANGE}; }}
+QRadioButton::indicator {{
     width: 14px; height: 14px;
     border-radius: 7px;
-    border: 2px solid #FB923C;
+    border: 2px solid {COLOR_BORDER_STRONG};
     background: #FFFFFF;
-}
-QRadioButton::indicator:checked { background: #EA580C; border: 4px solid #FFEDD5; }
+}}
+QRadioButton::indicator:checked {{ background: {COLOR_ORANGE}; border: 4px solid {COLOR_YELLOW_SOFT}; }}
 """
 
 
 class ProductCustomizerDialog(QDialog):
-    """
-    Modal de personalización de un producto (burrito o combo), con la estética
-    de referencia GULALA: header naranja, secciones con chips durazno y
-    opciones seleccionables grandes.
-    """
+    """Modal de personalización de un producto con la paleta de marca GULALA."""
 
     def __init__(self, parent=None, product_id=None, is_combo=False):
         super().__init__(parent)
@@ -61,24 +58,22 @@ class ProductCustomizerDialog(QDialog):
         self.setWindowTitle("Opciones y Complementos")
         self.setModal(True)
 
-        # Tamaño adaptado a la pantalla disponible (nunca más grande que ella)
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
             avail = screen.availableGeometry()
-            w = min(640, max(420, avail.width() - 60))
-            h = min(720, max(400, avail.height() - 70))
+            w = min(660, max(440, avail.width() - 60))
+            h = min(740, max(420, avail.height() - 70))
             self.resize(w, h)
             self.move(
                 avail.x() + (avail.width() - w) // 2,
                 avail.y() + (avail.height() - h) // 2,
             )
         else:
-            self.resize(640, 700)
+            self.resize(660, 720)
         self.setStyleSheet(_OPCION_QSS)
 
-        # Estado de datos
         self.product = None
-        self.ingredientes_receta = []   # SOLO los ingredientes de la receta
+        self.ingredientes_receta = []
         self.ing_nombres = {}
         self.sides = {}
         self.drinks = {}
@@ -94,42 +89,49 @@ class ProductCustomizerDialog(QDialog):
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(10)
 
-        # ---------- Header naranja ----------
+        # ---------- Header Brown + Yellow/Orange ----------
         header = QFrame()
-        header.setStyleSheet("QFrame { background: #F97316; border-radius: 8px; }")
+        header.setStyleSheet(
+            f"QFrame {{ background: {COLOR_BROWN}; border-bottom: 4px solid {COLOR_ORANGE}; border-radius: 10px; }}"
+        )
         hl = QHBoxLayout(header)
-        hl.setContentsMargins(16, 10, 8, 10)
+        hl.setContentsMargins(16, 12, 10, 12)
         col = QVBoxLayout()
-        col.setSpacing(0)
+        col.setSpacing(1)
         lbl_nombre = QLabel(self.product["nombre"])
-        lbl_nombre.setStyleSheet("color: #ffffff; font-size: 20px; font-weight: 800; background: transparent;")
+        lbl_nombre.setStyleSheet(
+            f"color: {COLOR_YELLOW}; font-size: 21px; font-weight: 900; background: transparent; border: none;"
+        )
         lbl_sub = QLabel("Opciones y Complementos")
-        lbl_sub.setStyleSheet("color: #FFF7ED; font-size: 12px; font-weight: 600; background: transparent;")
+        lbl_sub.setStyleSheet(
+            f"color: {COLOR_CREAM}; font-size: 12px; font-weight: 600; background: transparent; border: none;"
+        )
         col.addWidget(lbl_nombre)
         col.addWidget(lbl_sub)
         hl.addLayout(col)
         hl.addStretch()
+
         btn_close = QPushButton("✕")
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.setFixedSize(32, 32)
-        btn_close.setStyleSheet("""
-            QPushButton {
-                color: #ffffff;
+        btn_close.setStyleSheet(f"""
+            QPushButton {{
+                color: {COLOR_CREAM};
                 background: transparent;
                 border: none;
                 font-size: 18px;
                 font-weight: 800;
-            }
-            QPushButton:hover { background: rgba(255,255,255,0.2); border-radius: 6px; }
+            }}
+            QPushButton:hover {{ background: rgba(255,255,255,0.16); border-radius: 6px; }}
         """)
         btn_close.clicked.connect(self.reject)
         hl.addWidget(btn_close)
         root.addWidget(header)
 
-        # ---------- Precio ----------
+        # ---------- Precio unitario ----------
         self.lbl_precio = QLabel()
         self.lbl_precio.setStyleSheet(
-            f"font-size: 16px; font-weight: 800; color: {COLOR_PRIMARIO}; padding-left: 2px;"
+            f"font-size: 16px; font-weight: 900; color: {COLOR_ORANGE}; padding-left: 2px;"
         )
         root.addWidget(self.lbl_precio)
 
@@ -137,12 +139,14 @@ class ProductCustomizerDialog(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet(f"QScrollArea {{ background: #FFF8F2; border: none; }}")
         inner = QWidget()
+        inner.setStyleSheet("background: #FFF8F2;")
         inner_lay = QVBoxLayout(inner)
         inner_lay.setContentsMargins(2, 2, 8, 2)
         inner_lay.setSpacing(14)
 
-        # ----- INGREDIENTES (proteína + receta del burrito) -----
+        # ----- INGREDIENTES -----
         sec_ing = self._seccion(inner_lay, "INGREDIENTES")
 
         self.proteina_group = None
@@ -165,135 +169,135 @@ class ProductCustomizerDialog(QDialog):
             grid.setVerticalSpacing(8)
             for i, ing in enumerate(self.ingredientes_receta):
                 cb = QCheckBox(ing["nombre"].upper())
-                cb.setChecked(True)  # premarcado: viene en la receta
+                cb.setChecked(True)
                 self.ing_checks[ing["id"]] = cb
                 grid.addWidget(cb, i // 3, i % 3)
             sec_ing.addLayout(grid)
         else:
             sin_ing = QLabel("Este producto no tiene ingredientes configurados.")
-            sin_ing.setStyleSheet("color: #9a3412; font-size: 12px; font-style: italic;")
+            sin_ing.setStyleSheet(f"color: {COLOR_BROWN_MUTED}; font-size: 12px; font-style: italic;")
             sec_ing.addWidget(sin_ing)
 
         # ----- ACOMPAÑAMIENTO -----
-        sec_side = self._seccion(inner_lay, "ACOMPAÑAMIENTO")
-        self.side_group = QButtonGroup(self)
-        grid_side = QGridLayout()
-        grid_side.setHorizontalSpacing(10)
-        grid_side.setVerticalSpacing(8)
-        for i, (sid, s) in enumerate(self.sides.items()):
-            rb = QRadioButton(s["nombre"].upper())
-            self.side_group.addButton(rb, sid)
-            grid_side.addWidget(rb, i // 3, i % 3)
-            if s["nombre"].lower() == "papas":
-                rb.setChecked(True)
-        sec_side.addLayout(grid_side)
+        self.side_group = None
+        if self.sides:
+            sec_side = self._seccion(inner_lay, "ACOMPAÑAMIENTO")
+            self.side_group = QButtonGroup(self)
+            grid_side = QGridLayout()
+            grid_side.setHorizontalSpacing(10)
+            grid_side.setVerticalSpacing(8)
+            for i, (sid, s) in enumerate(self.sides.items()):
+                rb = QRadioButton(s["nombre"].upper())
+                self.side_group.addButton(rb, sid)
+                grid_side.addWidget(rb, i // 3, i % 3)
+                if s["nombre"].lower() == "papas":
+                    rb.setChecked(True)
+            if not self.side_group.checkedButton() and self.side_group.buttons():
+                self.side_group.buttons()[0].setChecked(True)
+            sec_side.addLayout(grid_side)
 
         # ----- EXTRAS -----
-        sec_extra = self._seccion(inner_lay, "EXTRAS")
         self.extra_checks = {}
-        grid_extra = QGridLayout()
-        grid_extra.setHorizontalSpacing(10)
-        grid_extra.setVerticalSpacing(8)
-        for i, (eid, e) in enumerate(self.extras.items()):
-            cb = QCheckBox(e["nombre"].upper())
-            self.extra_checks[eid] = cb
-            grid_extra.addWidget(cb, i // 2, i % 2)
-        sec_extra.addLayout(grid_extra)
+        if self.extras:
+            sec_extra = self._seccion(inner_lay, "EXTRAS")
+            grid_extra = QGridLayout()
+            grid_extra.setHorizontalSpacing(10)
+            grid_extra.setVerticalSpacing(8)
+            for i, (eid, e) in enumerate(self.extras.items()):
+                txt = f"{e['nombre'].upper()} (+{format_money(e['precio'])})"
+                cb = QCheckBox(txt)
+                self.extra_checks[eid] = cb
+                grid_extra.addWidget(cb, i // 2, i % 2)
+            sec_extra.addLayout(grid_extra)
 
-        # ----- BEBIDAS (con subcategorías) -----
-        sec_beb = self._seccion(inner_lay, "BEBIDAS")
+        # ----- BEBIDAS -----
         self.drink_group = QButtonGroup(self)
-        rb_sin = QRadioButton("SIN BEBIDA")
-        rb_sin.setChecked(True)
-        self.drink_group.addButton(rb_sin, -1)
+        if self.drinks:
+            sec_beb = self._seccion(inner_lay, "BEBIDAS")
+            rb_sin = QRadioButton("SIN BEBIDA")
+            rb_sin.setChecked(True)
+            self.drink_group.addButton(rb_sin, -1)
 
-        por_categoria = {}
-        for did, d in self.drinks.items():
-            por_categoria.setdefault(d.get("categoria") or "GASEOSAS", []).append((did, d))
+            por_categoria = {}
+            for did, d in self.drinks.items():
+                por_categoria.setdefault(d.get("categoria") or "GASEOSAS", []).append((did, d))
 
-        primera = True
-        for cat in ["GASEOSAS", "OTROS"] + [c for c in por_categoria if c not in ("GASEOSAS", "OTROS")]:
-            if cat not in por_categoria:
-                continue
-            sub = QLabel(cat)
-            sub.setStyleSheet("color: #64748b; font-weight: 700; font-size: 10px; letter-spacing: 1px;")
-            sec_beb.addWidget(sub)
-            grid_beb = QGridLayout()
-            grid_beb.setHorizontalSpacing(10)
-            grid_beb.setVerticalSpacing(8)
-            col = 0
-            if primera:
-                grid_beb.addWidget(rb_sin, 0, col)
-                col += 1
-                primera = False
-            for did, d in por_categoria[cat]:
-                rb = QRadioButton(d["nombre"].upper())
-                self.drink_group.addButton(rb, did)
-                grid_beb.addWidget(rb, 0, col)
-                col += 1
-            sec_beb.addLayout(grid_beb)
-        if primera:
-            sec_beb.addWidget(rb_sin)
+            primera = True
+            for cat in ["GASEOSAS", "OTROS"] + [c for c in por_categoria if c not in ("GASEOSAS", "OTROS")]:
+                if cat not in por_categoria:
+                    continue
+                sub = QLabel(cat)
+                sub.setStyleSheet(
+                    f"color: {COLOR_BROWN_MUTED}; font-weight: 800; font-size: 10px; letter-spacing: 1px;"
+                )
+                sec_beb.addWidget(sub)
+                grid_beb = QGridLayout()
+                grid_beb.setHorizontalSpacing(10)
+                grid_beb.setVerticalSpacing(8)
+                idx_pos = 0
+                if primera:
+                    grid_beb.addWidget(rb_sin, 0, 0)
+                    idx_pos = 1
+                    primera = False
+                for did, d in por_categoria[cat]:
+                    rb = QRadioButton(f"{d['nombre'].upper()} (+{format_money(d['precio'])})")
+                    self.drink_group.addButton(rb, did)
+                    grid_beb.addWidget(rb, idx_pos // 3, idx_pos % 3)
+                    idx_pos += 1
+                sec_beb.addLayout(grid_beb)
 
         inner_lay.addStretch()
         scroll.setWidget(inner)
         root.addWidget(scroll, stretch=1)
 
-        # ---------- Línea compacta: cantidad (+/-) + nota ----------
+        # ---------- Cantidad (+/-) + nota ----------
         linea = QHBoxLayout()
         self._qty = 1
 
         lbl_qty = QLabel("Cantidad:")
-        lbl_qty.setStyleSheet("font-size: 13px; font-weight: 700; color: #7C2D12;")
+        lbl_qty.setStyleSheet(f"font-size: 13px; font-weight: 800; color: {COLOR_BROWN};")
 
-        _qty_btn_qss = """
-            QPushButton {
-                background: #FFF1E8;
-                color: #EA580C;
-                border: 2px solid #FDBA74;
+        qty_btn_qss = f"""
+            QPushButton {{
+                background: {COLOR_CREAM};
+                color: {COLOR_BROWN};
+                border: 2px solid {COLOR_BORDER_STRONG};
                 border-radius: 8px;
                 font-size: 18px;
-                font-weight: 800;
+                font-weight: 900;
                 min-width: 38px;
-                min-height: 32px;
+                min-height: 34px;
                 padding: 0px;
-            }
-            QPushButton:hover { background: #FFE4D6; border-color: #F97316; }
-            QPushButton:pressed { background: #FDBA74; }
+            }}
+            QPushButton:hover {{ background: {COLOR_YELLOW_SOFT}; border-color: {COLOR_ORANGE}; }}
+            QPushButton:pressed {{ background: {COLOR_YELLOW}; }}
         """
 
         btn_menos = QPushButton("−")
         btn_menos.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_menos.setStyleSheet(_qty_btn_qss)
+        btn_menos.setStyleSheet(qty_btn_qss)
 
         self.lbl_qty_valor = QLabel("1")
         self.lbl_qty_valor.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_qty_valor.setStyleSheet(
-            "font-size: 17px; font-weight: 800; color: #7C2D12; min-width: 32px;"
+            f"font-size: 18px; font-weight: 900; color: {COLOR_BROWN}; min-width: 34px;"
         )
 
         btn_mas = QPushButton("+")
         btn_mas.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_mas.setStyleSheet(_qty_btn_qss)
+        btn_mas.setStyleSheet(qty_btn_qss)
 
         def _cambiar_qty(delta):
             self._qty = max(1, min(99, self._qty + delta))
             self.lbl_qty_valor.setText(str(self._qty))
+            self._actualizar_precio()
 
         btn_menos.clicked.connect(lambda: _cambiar_qty(-1))
         btn_mas.clicked.connect(lambda: _cambiar_qty(1))
+
         self.edit_nota = QLineEdit()
         self.edit_nota.setPlaceholderText("Nota de cocina para este ítem...")
-        self.edit_nota.setStyleSheet("""
-            QLineEdit {
-                border: 1px solid #FDBA74;
-                border-radius: 6px;
-                padding: 5px 8px;
-                font-size: 13px;
-                background: #ffffff;
-            }
-            QLineEdit:focus { border-color: #EA580C; }
-        """)
+
         linea.addWidget(lbl_qty)
         linea.addWidget(btn_menos)
         linea.addWidget(self.lbl_qty_valor)
@@ -307,33 +311,34 @@ class ProductCustomizerDialog(QDialog):
         pie.setSpacing(10)
         btn_cancel = QPushButton("CANCELAR")
         btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_cancel.setFixedHeight(42)
-        btn_cancel.setStyleSheet("""
-            QPushButton {
-                background: #ffffff;
-                color: #EA580C;
-                border: 2px solid #FDBA74;
+        btn_cancel.setFixedHeight(44)
+        btn_cancel.setStyleSheet(f"""
+            QPushButton {{
+                background: #FFFFFF;
+                color: {COLOR_BROWN};
+                border: 2px solid {COLOR_BORDER_STRONG};
                 font-weight: 800;
-                border-radius: 8px;
+                border-radius: 9px;
                 font-size: 13px;
-            }
-            QPushButton:hover { background: #FFF7ED; border-color: #F97316; }
+            }}
+            QPushButton:hover {{ background: {COLOR_CREAM_LIGHT}; border-color: {COLOR_ORANGE}; }}
         """)
         btn_cancel.clicked.connect(self.reject)
 
         btn_ok = QPushButton("CONFIRMAR")
         btn_ok.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_ok.setFixedHeight(42)
+        btn_ok.setFixedHeight(44)
         btn_ok.setStyleSheet(f"""
             QPushButton {{
-                background: #F97316;
-                color: #ffffff;
-                font-weight: 800;
-                border-radius: 8px;
+                background: {COLOR_ORANGE};
+                color: #FFFFFF;
+                font-weight: 900;
+                border-radius: 9px;
                 font-size: 13px;
                 border: none;
+                border-bottom: 3px solid {COLOR_BROWN};
             }}
-            QPushButton:hover {{ background: {COLOR_PRIMARIO_HOVER}; }}
+            QPushButton:hover {{ background: {COLOR_ORANGE_HOVER}; }}
         """)
         btn_ok.clicked.connect(self._accept)
 
@@ -341,16 +346,14 @@ class ProductCustomizerDialog(QDialog):
         pie.addWidget(btn_ok, stretch=1)
         root.addLayout(pie)
 
-        # Actualización del precio
-        self.side_group.idClicked.connect(lambda _: self._actualizar_precio())
+        if self.side_group:
+            self.side_group.idClicked.connect(lambda _: self._actualizar_precio())
         self.drink_group.idClicked.connect(lambda _: self._actualizar_precio())
         for cb in self.extra_checks.values():
             cb.toggled.connect(lambda _: self._actualizar_precio())
 
         self._actualizar_precio()
 
-    # ------------------------------------------------------------------
-    # Datos
     # ------------------------------------------------------------------
     def _cargar_datos(self):
         conn = get_connection()
@@ -367,14 +370,13 @@ class ProductCustomizerDialog(QDialog):
             conn.close()
             return
 
-        # SOLO los ingredientes de la receta de este producto
         self.ingredientes_receta = cur.execute(
             """
             SELECT i.id, i.nombre
             FROM ingredients i
             JOIN product_ingredients pi ON pi.ingredient_id = i.id
             WHERE pi.product_id = ?
-            ORDER BY i.nombre
+            ORDER BY i.nombre COLLATE NOCASE
             """,
             (self.product_id,),
         ).fetchall()
@@ -385,32 +387,31 @@ class ProductCustomizerDialog(QDialog):
 
         cols_beb = [r[1] for r in cur.execute("PRAGMA table_info(combo_drinks)").fetchall()]
         if "categoria" in cols_beb:
-            filas_beb = cur.execute("SELECT id, nombre, precio, categoria FROM combo_drinks ORDER BY nombre").fetchall()
+            filas_beb = cur.execute("SELECT id, nombre, precio, categoria FROM combo_drinks ORDER BY nombre COLLATE NOCASE").fetchall()
             self.drinks = {d["id"]: {"nombre": d["nombre"], "precio": d["precio"], "categoria": d["categoria"]} for d in filas_beb}
         else:
-            filas_beb = cur.execute("SELECT id, nombre, precio FROM combo_drinks ORDER BY nombre").fetchall()
+            filas_beb = cur.execute("SELECT id, nombre, precio FROM combo_drinks ORDER BY nombre COLLATE NOCASE").fetchall()
             self.drinks = {d["id"]: {"nombre": d["nombre"], "precio": d["precio"], "categoria": "GASEOSAS"} for d in filas_beb}
 
-        for e in cur.execute("SELECT id, nombre, precio FROM extras ORDER BY nombre").fetchall():
+        for e in cur.execute("SELECT id, nombre, precio FROM extras ORDER BY nombre COLLATE NOCASE").fetchall():
             self.extras[e["id"]] = {"nombre": e["nombre"], "precio": e["precio"]}
 
         conn.close()
 
     # ------------------------------------------------------------------
-    # UI helpers
-    # ------------------------------------------------------------------
     def _chip(self, texto):
         lbl = QLabel(texto)
-        lbl.setStyleSheet("""
-            QLabel {
-                background: #FFE4D6;
-                color: #C2410C;
-                font-weight: 800;
+        lbl.setStyleSheet(f"""
+            QLabel {{
+                background: {COLOR_CREAM};
+                color: {COLOR_BROWN};
+                font-weight: 900;
                 font-size: 11px;
                 letter-spacing: 1px;
-                padding: 3px 9px;
-                border-radius: 4px;
-            }
+                padding: 4px 10px;
+                border-radius: 5px;
+                border-left: 3px solid {COLOR_ORANGE};
+            }}
         """)
         return lbl
 
@@ -423,8 +424,6 @@ class ProductCustomizerDialog(QDialog):
         parent_lay.addWidget(cont)
         return lay
 
-    # ------------------------------------------------------------------
-    # Precio
     # ------------------------------------------------------------------
     def _calcular_precio_unitario(self):
         base = self.product["precio_con_papas"]
@@ -453,10 +452,14 @@ class ProductCustomizerDialog(QDialog):
         return base
 
     def _actualizar_precio(self):
-        self.lbl_precio.setText(f"Precio unitario: {format_money(self._calcular_precio_unitario())}")
+        unit = self._calcular_precio_unitario()
+        if self._qty > 1:
+            self.lbl_precio.setText(
+                f"Unitario: {format_money(unit)}   •   Subtotal ({self._qty}): {format_money(unit * self._qty)}"
+            )
+        else:
+            self.lbl_precio.setText(f"Precio unitario: {format_money(unit)}")
 
-    # ------------------------------------------------------------------
-    # Confirmar
     # ------------------------------------------------------------------
     def _accept(self):
         qty = self._qty

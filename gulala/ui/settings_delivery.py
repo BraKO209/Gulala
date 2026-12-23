@@ -1,24 +1,31 @@
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget,
     QTableWidgetItem, QHeaderView, QAbstractItemView, QMessageBox, QDialog,
-    QDialogButtonBox, QLineEdit, QDoubleSpinBox, QFormLayout
+    QDialogButtonBox, QDoubleSpinBox, QFormLayout,
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 
 from database.connection import get_connection
+from config import (
+    COLOR_BROWN, MAX_DELIVERY_KM,
+    BTN_PRIMARY_QSS, BTN_SECONDARY_QSS, BTN_ICON_EDIT_QSS, BTN_ICON_DEL_QSS,
+    format_money,
+)
 
 
 class DeliverySettingsWidget(QWidget):
     """Gestión de tarifas de delivery por kilómetros (hasta 10 km)."""
 
+    tarifas_modificadas = pyqtSignal()
+
     def __init__(self):
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(16)
+        layout.setSpacing(14)
 
-        title = QLabel("Tarifas de delivery por km (máximo 10 km)")
-        title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
+        title = QLabel(f"Tarifas de delivery por km (máximo {MAX_DELIVERY_KM:g} km)")
+        title.setStyleSheet(f"font-size: 15px; font-weight: 800; color: {COLOR_BROWN};")
         layout.addWidget(title)
 
         self.table = QTableWidget()
@@ -28,67 +35,57 @@ class DeliverySettingsWidget(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, stretch=1)
 
         btns = QHBoxLayout()
         btn_add = QPushButton("+ Agregar tramo")
         btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_add.setStyleSheet("""
-            QPushButton {
-                background: #EA580C;
-                color: #fff;
-                font-weight: 600;
-                padding: 6px 12px;
-                border-radius: 6px;
-                font-size: 12px;
-            }
-            QPushButton:hover { background: #C2410C; }
-        """)
+        btn_add.setStyleSheet(BTN_PRIMARY_QSS)
         btn_add.clicked.connect(self._agregar_tramo)
         btns.addWidget(btn_add)
         btns.addStretch()
         layout.addLayout(btns)
 
-        layout.addStretch()
-
-        self._cargar_tramos()
+        self.recargar()
 
     # ------------------------------------------------------------------
+    def recargar(self):
+        self._cargar_tramos()
+
     def _cargar_tramos(self):
         conn = get_connection()
-        cur = conn.cursor()
-        filas = cur.execute(
+        filas = conn.execute(
             "SELECT id, km_desde, km_hasta, precio FROM delivery_zones ORDER BY km_desde"
         ).fetchall()
         conn.close()
 
+        self.table.clearContents()
+        self.table.setRowCount(0)
         self.table.setRowCount(len(filas))
         for i, f in enumerate(filas):
-            self.table.setItem(i, 0, QTableWidgetItem(str(f["km_desde"])))
-            self.table.setItem(i, 1, QTableWidgetItem(str(f["km_hasta"])))
-            self.table.setItem(i, 2, QTableWidgetItem(f"${f['precio']:,}".replace(",", ".")))
-            self.table.setItem(i, 3, QTableWidgetItem(str(f["id"])))
+            for col, val in ((0, str(f["km_desde"])), (1, str(f["km_hasta"]))):
+                it = QTableWidgetItem(val)
+                it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.table.setItem(i, col, it)
+
+            it_p = QTableWidgetItem(format_money(f["precio"]))
+            it_p.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(i, 2, it_p)
 
             btn_edit = QPushButton("✏️")
             btn_edit.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn_edit.setStyleSheet("""
-                QPushButton { background: transparent; border: none; font-size: 15px; padding: 4px; }
-                QPushButton:hover { color: #d97706; }
-            """)
+            btn_edit.setStyleSheet(BTN_ICON_EDIT_QSS)
             btn_edit.clicked.connect(lambda _, fid=f["id"]: self._editar_tramo(fid))
 
             btn_del = QPushButton("🗑️")
             btn_del.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn_del.setStyleSheet("""
-                QPushButton { background: transparent; border: none; color: #dc2626; font-size: 15px; padding: 4px; }
-                QPushButton:hover { color: #b91c1c; }
-            """)
+            btn_del.setStyleSheet(BTN_ICON_DEL_QSS)
             btn_del.clicked.connect(lambda _, fid=f["id"]: self._borrar_tramo(fid))
 
             actions_widget = QWidget()
-            from PyQt6.QtWidgets import QHBoxLayout as QH
-            lay = QH(actions_widget)
-            lay.setContentsMargins(0, 0, 0, 0)
+            actions_widget.setStyleSheet("background: transparent;")
+            lay = QHBoxLayout(actions_widget)
+            lay.setContentsMargins(4, 2, 4, 2)
             lay.setSpacing(6)
             lay.addWidget(btn_edit)
             lay.addWidget(btn_del)
@@ -100,19 +97,21 @@ class DeliverySettingsWidget(QWidget):
         dlg = TrampoDialog(self)
         if dlg.exec():
             self._cargar_tramos()
+            self.tarifas_modificadas.emit()
 
     def _editar_tramo(self, tramo_id):
         dlg = TrampoDialog(self, tramo_id)
         if dlg.exec():
             self._cargar_tramos()
+            self.tarifas_modificadas.emit()
 
     def _borrar_tramo(self, tramo_id):
         conn = get_connection()
-        cur = conn.cursor()
-        cur.execute("DELETE FROM delivery_zones WHERE id=?", (tramo_id,))
+        conn.execute("DELETE FROM delivery_zones WHERE id=?", (tramo_id,))
         conn.commit()
         conn.close()
         self._cargar_tramos()
+        self.tarifas_modificadas.emit()
 
 
 class TrampoDialog(QDialog):
@@ -120,7 +119,7 @@ class TrampoDialog(QDialog):
         super().__init__(parent)
         self.tramo_id = tramo_id
         self.setWindowTitle("Nuevo tramo de delivery" if tramo_id is None else "Editar tramo")
-        self.setMinimumWidth(350)
+        self.setMinimumWidth(360)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
@@ -128,14 +127,15 @@ class TrampoDialog(QDialog):
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self.spin_desde = QDoubleSpinBox()
-        self.spin_desde.setRange(0, 10)
+        self.spin_desde.setRange(0, MAX_DELIVERY_KM)
         self.spin_desde.setDecimals(1)
         self.spin_hasta = QDoubleSpinBox()
-        self.spin_hasta.setRange(0, 10)
+        self.spin_hasta.setRange(0, MAX_DELIVERY_KM)
         self.spin_hasta.setDecimals(1)
         self.spin_precio = QDoubleSpinBox()
-        self.spin_precio.setRange(0, 99999)
+        self.spin_precio.setRange(0, 999999)
         self.spin_precio.setDecimals(0)
+        self.spin_precio.setPrefix("$ ")
 
         form.addRow("Desde (km):", self.spin_desde)
         form.addRow("Hasta (km):", self.spin_hasta)
@@ -148,6 +148,8 @@ class TrampoDialog(QDialog):
         )
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Guardar")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setStyleSheet(BTN_PRIMARY_QSS)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setStyleSheet(BTN_SECONDARY_QSS)
         buttons.accepted.connect(self._guardar)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -157,8 +159,9 @@ class TrampoDialog(QDialog):
 
     def _cargar(self, tramo_id):
         conn = get_connection()
-        cur = conn.cursor()
-        r = cur.execute("SELECT km_desde, km_hasta, precio FROM delivery_zones WHERE id=?", (tramo_id,)).fetchone()
+        r = conn.execute(
+            "SELECT km_desde, km_hasta, precio FROM delivery_zones WHERE id=?", (tramo_id,)
+        ).fetchone()
         conn.close()
         if r:
             self.spin_desde.setValue(r["km_desde"])
@@ -170,12 +173,10 @@ class TrampoDialog(QDialog):
         hasta = self.spin_hasta.value()
         precio = int(self.spin_precio.value())
         if desde >= hasta:
-            from PyQt6.QtWidgets import QMessageBox
             QMessageBox.warning(self, "Error", "El 'Desde' debe ser menor que el 'Hasta'.")
             return
-        if hasta > 10:
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "Error", "El límite máximo es 10 km.")
+        if hasta > MAX_DELIVERY_KM:
+            QMessageBox.warning(self, "Error", f"El límite máximo es {MAX_DELIVERY_KM:g} km.")
             return
 
         conn = get_connection()

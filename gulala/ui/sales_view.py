@@ -1,8 +1,11 @@
+from datetime import date
+
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QScrollArea, QMessageBox
+    QFrame, QScrollArea, QMessageBox,
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QPixmap
 
 from database.connection import get_connection
 from ui.product_customizer_dialog import ProductCustomizerDialog
@@ -11,58 +14,66 @@ from ui.order_panel import OrderPanel
 from ui.ticket_printer import TicketPrinter
 from ui.flow_layout import FlowLayout
 from config import (
-    COLOR_PRIMARIO, COLOR_PRIMARIO_HOVER, COLOR_PRIMARIO_SOFT,
-    BURRITO_COLORS, BURRITO_COLORS_HOVER, format_money
+    COLOR_ORANGE, COLOR_YELLOW, COLOR_YELLOW_SOFT,
+    COLOR_CREAM, COLOR_CREAM_LIGHT, COLOR_BORDER, COLOR_BORDER_STRONG,
+    COLOR_BROWN, COLOR_BROWN_MUTED,
+    BTN_SECONDARY_QSS, get_product_card_colors, format_money, get_icon_path,
 )
-from datetime import date
 
 
 class SalesView(QWidget):
-    """Vista VENTAS: grilla fluida de burritos y panel derecho de ticket/cobro."""
+    """Vista VENTAS: grilla fluida de productos y panel derecho de ticket/cobro."""
+
+    venta_realizada = pyqtSignal()
 
     def __init__(self):
         super().__init__()
+        self._categoria_activa = "TODOS"
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
         # ---------- Header de la sección ----------
         header = QFrame()
-        header.setFixedHeight(52)
-        header.setStyleSheet("QFrame { background: #ffffff; border-bottom: 1px solid #FED7AA; }")
+        header.setFixedHeight(58)
+        header.setStyleSheet(
+            f"QFrame {{ background: #FFFFFF; border-bottom: 1.5px solid {COLOR_BORDER}; }}"
+        )
         h_layout = QHBoxLayout(header)
         h_layout.setContentsMargins(20, 0, 20, 0)
+        h_layout.setSpacing(12)
+
         lbl_title = QLabel("VENTAS")
-        lbl_title.setStyleSheet("font-size: 18px; font-weight: 800; color: #0f172a;")
+        lbl_title.setStyleSheet(
+            f"font-size: 18px; font-weight: 900; color: {COLOR_BROWN}; letter-spacing: 0.6px; border: none;"
+        )
+        h_layout.addWidget(lbl_title)
+
+        # Filtros rápidos por categoría (dinámicos desde la BD)
+        self.cat_bar = QHBoxLayout()
+        self.cat_bar.setSpacing(6)
+        h_layout.addSpacing(10)
+        h_layout.addLayout(self.cat_bar)
+
+        h_layout.addStretch()
+
         btn_manual = QPushButton("+ Agregar manual")
         btn_manual.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_manual.setStyleSheet(f"""
-            QPushButton {{
-                background: #FFF1E8;
-                border: 1px solid #FDBA74;
-                border-radius: 8px;
-                padding: 6px 14px;
-                font-size: 12px;
-                font-weight: 700;
-                color: {COLOR_PRIMARIO};
-            }}
-            QPushButton:hover {{ background: #FFE4D6; border-color: {COLOR_PRIMARIO}; }}
-        """)
+        btn_manual.setStyleSheet(BTN_SECONDARY_QSS)
         btn_manual.clicked.connect(self._agregar_manual)
-        h_layout.addWidget(lbl_title)
-        h_layout.addStretch()
         h_layout.addWidget(btn_manual)
         layout.addWidget(header)
 
         # ---------- Contenido: grilla + panel derecho ----------
         content = QHBoxLayout()
-        content.setContentsMargins(14, 14, 0, 14)
+        content.setContentsMargins(16, 16, 0, 14)
         content.setSpacing(14)
 
-        # Zona de grilla (fluida, se adapta al espacio disponible)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         scroll.setWidget(self._crear_widget_grilla())
         content.addWidget(scroll, stretch=1)
 
@@ -76,84 +87,203 @@ class SalesView(QWidget):
     # ------------------------------------------------------------------
     def _crear_widget_grilla(self):
         self.grid_widget = QWidget()
-        self.flow = FlowLayout(self.grid_widget, h_spacing=12, v_spacing=12)
+        self.grid_widget.setStyleSheet("background: transparent;")
+        self.flow = FlowLayout(self.grid_widget, h_spacing=14, v_spacing=14)
+        self._reconstruir_categorias()
         self._poblar_grilla()
         return self.grid_widget
 
-    def recargar_grilla(self):
-        """Vuelve a dibujar las tarjetas desde la BD (productos nuevos o editados)."""
+    def _reconstruir_categorias(self):
+        while self.cat_bar.count():
+            item = self.cat_bar.takeAt(0)
+            w = item.widget() if item else None
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+
+        conn = get_connection()
+        cats = [
+            r["nombre"]
+            for r in conn.execute("SELECT nombre FROM categories ORDER BY nombre").fetchall()
+        ]
+        conn.close()
+
+        opciones = ["TODOS"] + cats
+        if self._categoria_activa not in opciones:
+            self._categoria_activa = "TODOS"
+
+        for cat in opciones:
+            activo = cat == self._categoria_activa
+            btn = QPushButton(cat)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            if activo:
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background: {COLOR_ORANGE};
+                        color: #FFFFFF;
+                        border: 1.5px solid {COLOR_ORANGE};
+                        border-radius: 14px;
+                        padding: 4px 12px;
+                        font-size: 11px;
+                        font-weight: 800;
+                    }}
+                """)
+            else:
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background: {COLOR_CREAM_LIGHT};
+                        color: {COLOR_BROWN};
+                        border: 1.5px solid {COLOR_BORDER};
+                        border-radius: 14px;
+                        padding: 4px 12px;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }}
+                    QPushButton:hover {{
+                        background: {COLOR_YELLOW_SOFT};
+                        border-color: {COLOR_YELLOW};
+                    }}
+                """)
+            btn.clicked.connect(lambda _, c=cat: self._seleccionar_categoria(c))
+            self.cat_bar.addWidget(btn)
+
+    def _seleccionar_categoria(self, cat):
+        self._categoria_activa = cat
+        self._reconstruir_categorias()
         self._poblar_grilla()
 
+    def recargar_grilla(self):
+        """Vuelve a dibujar categorías y tarjetas desde la BD."""
+        self._reconstruir_categorias()
+        self._poblar_grilla()
+
+    def recargar_todo(self):
+        """Recarga catálogo y también actualiza el panel de venta (ticket, cliente, delivery)."""
+        self.recargar_grilla()
+        self.order_panel.refrescar_datos()
+
     def _poblar_grilla(self):
-        # Limpiar tarjetas anteriores
         while self.flow.count():
             item = self.flow.takeAt(0)
             w = item.widget() if item else None
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
 
         conn = get_connection()
         cur = conn.cursor()
-        rows = cur.execute("""
-            SELECT p.id, p.nombre, p.precio_con_papas, p.precio_con_nachos
-            FROM products p
-            JOIN categories c ON p.category_id = c.id
-            WHERE c.nombre = 'BURRITOS' AND p.activo = 1
-            ORDER BY p.nombre
-        """).fetchall()
+        if self._categoria_activa == "TODOS":
+            rows = cur.execute("""
+                SELECT p.id, p.nombre, p.precio_con_papas, p.precio_con_nachos,
+                       c.nombre AS categoria
+                FROM products p
+                JOIN categories c ON p.category_id = c.id
+                WHERE p.activo = 1
+                ORDER BY c.nombre, p.nombre
+            """).fetchall()
+        else:
+            rows = cur.execute("""
+                SELECT p.id, p.nombre, p.precio_con_papas, p.precio_con_nachos,
+                       c.nombre AS categoria
+                FROM products p
+                JOIN categories c ON p.category_id = c.id
+                WHERE c.nombre = ? AND p.activo = 1
+                ORDER BY p.nombre
+            """, (self._categoria_activa,)).fetchall()
         conn.close()
 
-        for row in rows:
+        if not rows:
+            vacio = QLabel("No hay productos activos en esta categoría.")
+            vacio.setStyleSheet(
+                f"color: {COLOR_BROWN_MUTED}; font-size: 13px; font-weight: 600; padding: 20px;"
+            )
+            self.flow.addWidget(vacio)
+            self.grid_widget.updateGeometry()
+            return
+
+        card_icons = ["holding_burrito", "burrito_cut", "combo", "burrito_chili", "ventas", "sparkle_point"]
+        for idx, row in enumerate(rows):
+            bg, hover, fg = get_product_card_colors(row["nombre"], idx)
             card = QFrame()
-            color = BURRITO_COLORS.get(row["nombre"], COLOR_PRIMARIO)
-            hover = BURRITO_COLORS_HOVER.get(row["nombre"], COLOR_PRIMARIO_HOVER)
-            card.setFixedSize(150, 105)
+            card.setFixedSize(190, 128)
             card.setCursor(Qt.CursorShape.PointingHandCursor)
             card.setStyleSheet(f"""
                 QFrame {{
-                    background: {color};
-                    border-radius: 12px;
-                    border: 2px solid transparent;
+                    background: {bg};
+                    border-radius: 14px;
+                    border: 2px solid rgba(99, 39, 19, 0.12);
                 }}
                 QFrame:hover {{
                     background: {hover};
-                    border: 2px solid #FFEDD5;
+                    border: 2px solid {COLOR_CREAM};
                 }}
             """)
 
             cl = QVBoxLayout(card)
-            cl.setContentsMargins(10, 8, 10, 8)
-            cl.setSpacing(2)
+            cl.setContentsMargins(12, 9, 10, 9)
+            cl.setSpacing(3)
 
+            top_row = QHBoxLayout()
+            top_row.setContentsMargins(0, 0, 0, 0)
+            top_row.setSpacing(4)
+
+            text_col = QVBoxLayout()
+            text_col.setContentsMargins(0, 0, 0, 0)
+            text_col.setSpacing(2)
+
+            cat_lbl = QLabel(row["categoria"])
+            cat_lbl.setStyleSheet(
+                f"font-size: 9px; font-weight: 800; color: {fg}; letter-spacing: 1px; background: transparent; border: none;"
+            )
             name = QLabel(row["nombre"])
             name.setStyleSheet(
-                "font-weight: 800; font-size: 13px; color: #ffffff; background: transparent;"
+                f"font-weight: 900; font-size: 13.5px; color: {fg}; background: transparent; border: none;"
             )
             name.setWordWrap(True)
+            text_col.addWidget(cat_lbl)
+            text_col.addWidget(name)
+            top_row.addLayout(text_col, stretch=1)
 
+            ic_lbl = QLabel()
+            ic_lbl.setFixedSize(46, 46)
+            ic_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            ic_lbl.setStyleSheet("background: transparent; border: none;")
+            ic_path = get_icon_path(card_icons[idx % len(card_icons)])
+            if ic_path:
+                pm = QPixmap(ic_path).scaled(
+                    44, 44, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                )
+                ic_lbl.setPixmap(pm)
+            top_row.addWidget(ic_lbl, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+
+            price_bg = "rgba(255, 255, 255, 0.22)" if fg != COLOR_BROWN else "rgba(99, 39, 19, 0.12)"
             price = QLabel(
-                f"{format_money(row['precio_con_papas'])} / {format_money(row['precio_con_nachos'])}"
+                f"Papas:  {format_money(row['precio_con_papas'])}\n"
+                f"Nachos: {format_money(row['precio_con_nachos'])}"
             )
             price.setStyleSheet(
-                "font-size: 10px; color: rgba(255,255,255,0.95); background: transparent;"
+                f"font-size: 10.5px; font-weight: 800; color: {fg}; background: {price_bg}; "
+                f"border-radius: 7px; padding: 4px 7px; border: none;"
             )
 
-            # Que las etiquetas no interfieran con el hover/clic de la tarjeta
-            for lbl in (name, price):
+            for lbl in (cat_lbl, name, price, ic_lbl):
                 lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
-            cl.addWidget(name)
-            cl.addWidget(price)
+            cl.addLayout(top_row)
             cl.addStretch()
+            cl.addWidget(price)
 
-            card.mousePressEvent = lambda e, pid=row["id"]: self._abrir_personalizador(pid)
+            is_combo = (row["categoria"] or "").upper() == "COMBOS"
+            card.mousePressEvent = (
+                lambda e, pid=row["id"], combo=is_combo: self._abrir_personalizador(pid, combo)
+            )
             self.flow.addWidget(card)
 
         self.grid_widget.updateGeometry()
 
     # ------------------------------------------------------------------
-    def _abrir_personalizador(self, product_id):
-        dlg = ProductCustomizerDialog(self, product_id=product_id, is_combo=False)
+    def _abrir_personalizador(self, product_id, is_combo=False):
+        dlg = ProductCustomizerDialog(self, product_id=product_id, is_combo=is_combo)
         if dlg.exec():
             self.order_panel.agregar_item(dlg.result_data)
 
@@ -164,7 +294,7 @@ class SalesView(QWidget):
 
     # ------------------------------------------------------------------
     def _procesar_cobro(self, pedido):
-        """Guarda el pedido en BD, registra puntos, imprime doble ticket y vacía el pedido."""
+        """Guarda el pedido en BD, registra puntos, imprime doble ticket y actualiza vistas."""
         try:
             self._guardar_pedido(pedido)
         except Exception as e:
@@ -172,7 +302,7 @@ class SalesView(QWidget):
             self.order_panel.desbloquear_cobro()
             return
 
-        # Doble impresión
+        # Doble impresión (ticket cliente con logo y paleta + comanda de cocina)
         printer = TicketPrinter(self)
         try:
             printer.imprimir_doble(pedido, pedido["numero"])
@@ -180,12 +310,14 @@ class SalesView(QWidget):
             QMessageBox.warning(self, "Impresión", f"Hubo un problema al imprimir: {e}")
 
         QMessageBox.information(
-            self, "Cobro realizado",
-            f"Comanda #{pedido['numero']} cobrada por {format_money(pedido['total'])}."
+            self,
+            "Cobro realizado",
+            f"Comanda #{pedido['numero']:04d} cobrada por {format_money(pedido['total'])}.",
         )
 
         self.order_panel.vaciar_pedido()
         self.order_panel.desbloquear_cobro()
+        self.venta_realizada.emit()
 
     # ------------------------------------------------------------------
     def _guardar_pedido(self, pedido):
@@ -194,8 +326,7 @@ class SalesView(QWidget):
 
         hoy = date.today().isoformat()
         cur.execute("SELECT IFNULL(MAX(numero), 0) FROM orders WHERE fecha=?", (hoy,))
-        max_num = cur.fetchone()[0]
-        numero = max_num + 1
+        numero = cur.fetchone()[0] + 1
 
         cur.execute(
             """
@@ -203,7 +334,7 @@ class SalesView(QWidget):
                 (numero, fecha, creado_en, customer_id, customer_name,
                  subtotal, descuento, km_delivery, costo_delivery, observaciones,
                  medio_pago, total, estado)
-            VALUES (?,?,datetime('now'),?,?,?,?,?,?,?,?,?,'pagada')
+            VALUES (?,?,datetime('now','localtime'),?,?,?,?,?,?,?,?,?,'pagada')
             """,
             (
                 numero, hoy,
@@ -274,10 +405,11 @@ class SalesView(QWidget):
             """
             INSERT INTO transactions
                 (tipo, fuente, order_id, fecha, creado_en, categoria, descripcion, monto)
-            VALUES ('ingreso','comanda',?,datetime('now'),datetime('now'),'Ventas Menú',?,?)
+            VALUES ('ingreso','comanda',?,?,datetime('now','localtime'),'Ventas Menú',?,?)
             """,
             (
                 order_id,
+                hoy,
                 f"Comanda #{numero} — {pedido['customer_name']} [{pedido['medio_pago']}]",
                 pedido["total"],
             ),

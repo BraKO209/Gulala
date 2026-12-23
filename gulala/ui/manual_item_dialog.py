@@ -2,6 +2,7 @@ from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QLineEdit, QDoubleSpinBox,
     QDialogButtonBox, QMessageBox, QSpinBox
 )
+from config import BTN_PRIMARY_QSS, BTN_SECONDARY_QSS, COLOR_BROWN
 
 
 class ManualItemDialog(QDialog):
@@ -41,17 +42,8 @@ class ManualItemDialog(QDialog):
         )
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Agregar")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setStyleSheet("""
-            QPushButton {
-                background: #EA580C;
-                color: #fff;
-                font-weight: 700;
-                padding: 8px 16px;
-                border-radius: 6px;
-                min-width: 100px;
-            }
-            QPushButton:hover { background: #C2410C; }
-        """)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setStyleSheet(BTN_PRIMARY_QSS)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setStyleSheet(BTN_SECONDARY_QSS)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -76,6 +68,7 @@ class ManualItemDialog(QDialog):
             "excluded_ingredient_names": [],
             "added_ingredient_ids": [],
             "added_ingredient_names": [],
+            "extras": [],
             "side_id": -1,
             "side_nombre": None,
             "drink_id": -1,

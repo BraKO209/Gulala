@@ -1,90 +1,99 @@
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QFrame,
-    QLineEdit, QComboBox, QMessageBox, QWidget as QW, QDateEdit
+    QLineEdit, QComboBox, QMessageBox, QDateEdit,
 )
 from PyQt6.QtCore import Qt, QDate
 
 from database.connection import get_connection
-from config import COLOR_PRIMARIO, COLOR_PRIMARIO_HOVER, format_money
+from config import (
+    COLOR_ORANGE, COLOR_CREAM, COLOR_CREAM_LIGHT, COLOR_BORDER,
+    COLOR_BROWN, COLOR_BROWN_MUTED, format_money,
+)
 
 
 class SalesHistoryView(QWidget):
-    """Vista HISTORIAL DE VENTAS: listado de órdenes con filtros."""
+    """Vista HISTORIAL DE VENTAS: listado de órdenes con filtros y actualización automática."""
 
     def __init__(self):
         super().__init__()
+        self._ultima_fecha_hoy = QDate.currentDate()
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(16)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(14)
 
+        head = QHBoxLayout()
         title = QLabel("HISTORIAL DE VENTAS")
-        title.setStyleSheet("font-size: 18px; font-weight: 800; color: #0f172a;")
-        layout.addWidget(title)
+        title.setStyleSheet(f"font-size: 18px; font-weight: 900; color: {COLOR_BROWN};")
 
-        # ---------- Filtros (grilla de 2 filas, anchos flexibles) ----------
+        self.lbl_auto = QLabel("● Actualización automática")
+        self.lbl_auto.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {COLOR_ORANGE}; background: {COLOR_CREAM}; "
+            f"padding: 3px 10px; border-radius: 10px;"
+        )
+
+        self.lbl_count = QLabel("0 órdenes")
+        self.lbl_count.setStyleSheet(
+            f"font-size: 12px; font-weight: 700; color: {COLOR_BROWN_MUTED};"
+        )
+
+        head.addWidget(title)
+        head.addSpacing(10)
+        head.addWidget(self.lbl_auto)
+        head.addStretch()
+        head.addWidget(self.lbl_count)
+        layout.addLayout(head)
+
+        # ---------- Filtros (sin botón Refrescar manual) ----------
         filtros_frame = QFrame()
-        filtros_frame.setStyleSheet("""
-            QFrame {
-                background: #FFF7ED;
-                border: 1px solid #FED7AA;
-                border-radius: 8px;
-            }
+        filtros_frame.setStyleSheet(f"""
+            QFrame {{
+                background: {COLOR_CREAM_LIGHT};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 10px;
+            }}
         """)
         filtros = QGridLayout(filtros_frame)
-        filtros.setContentsMargins(12, 10, 12, 10)
-        filtros.setHorizontalSpacing(8)
+        filtros.setContentsMargins(14, 10, 14, 10)
+        filtros.setHorizontalSpacing(10)
         filtros.setVerticalSpacing(8)
 
         def _lbl(texto):
             l = QLabel(texto)
-            l.setStyleSheet("font-size: 12px; font-weight: 700; color: #7C2D12;")
+            l.setStyleSheet(
+                f"font-size: 12px; font-weight: 800; color: {COLOR_BROWN}; border: none; background: transparent;"
+            )
             return l
 
         self.edit_buscar = QLineEdit()
         self.edit_buscar.setPlaceholderText("Buscar por cliente, comanda o DNI...")
-        self.edit_buscar.setMinimumWidth(140)
+        self.edit_buscar.setMinimumWidth(160)
         self.edit_buscar.textChanged.connect(self._cargar_ordenes)
 
         self.combo_medio = QComboBox()
         self.combo_medio.addItems(["Todos los medios", "Efectivo", "Tarjeta", "Transferencia"])
-        self.combo_medio.setMinimumWidth(120)
+        self.combo_medio.setMinimumWidth(165)
         self.combo_medio.currentIndexChanged.connect(self._cargar_ordenes)
 
         self.combo_tipo = QComboBox()
         self.combo_tipo.addItems(["Todos", "Mostrador", "Delivery"])
-        self.combo_tipo.setMinimumWidth(100)
+        self.combo_tipo.setMinimumWidth(110)
         self.combo_tipo.currentIndexChanged.connect(self._cargar_ordenes)
 
         self.date_desde = QDateEdit()
         self.date_desde.setCalendarPopup(True)
         self.date_desde.setDate(QDate.currentDate().addDays(-30))
         self.date_desde.setDisplayFormat("dd/MM/yyyy")
-        self.date_desde.setMinimumWidth(100)
+        self.date_desde.setMinimumWidth(110)
         self.date_desde.dateChanged.connect(self._cargar_ordenes)
 
         self.date_hasta = QDateEdit()
         self.date_hasta.setCalendarPopup(True)
         self.date_hasta.setDate(QDate.currentDate())
         self.date_hasta.setDisplayFormat("dd/MM/yyyy")
-        self.date_hasta.setMinimumWidth(100)
+        self.date_hasta.setMinimumWidth(110)
         self.date_hasta.dateChanged.connect(self._cargar_ordenes)
-
-        btn_refresh = QPushButton("Refrescar")
-        btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_refresh.setStyleSheet(f"""
-            QPushButton {{
-                background: {COLOR_PRIMARIO};
-                color: #fff;
-                font-weight: 700;
-                padding: 5px 14px;
-                border-radius: 6px;
-                font-size: 12px;
-                border: none;
-            }}
-            QPushButton:hover {{ background: {COLOR_PRIMARIO_HOVER}; }}
-        """)
-        btn_refresh.clicked.connect(self._cargar_ordenes)
 
         # Fila 0
         filtros.addWidget(_lbl("Buscar:"), 0, 0)
@@ -98,7 +107,12 @@ class SalesHistoryView(QWidget):
         filtros.addWidget(self.date_desde, 1, 1)
         filtros.addWidget(_lbl("Hasta:"), 1, 2)
         filtros.addWidget(self.date_hasta, 1, 3)
-        filtros.addWidget(btn_refresh, 1, 7)
+
+        lbl_tip = QLabel("Doble clic en una fila para ver el detalle completo")
+        lbl_tip.setStyleSheet(
+            f"font-size: 11px; font-style: italic; color: {COLOR_BROWN_MUTED}; border: none; background: transparent;"
+        )
+        filtros.addWidget(lbl_tip, 1, 4, 1, 4, Qt.AlignmentFlag.AlignRight)
 
         filtros.setColumnStretch(1, 2)
         filtros.setColumnStretch(3, 2)
@@ -116,7 +130,10 @@ class SalesHistoryView(QWidget):
         ])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        hh.setMinimumSectionSize(76)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
@@ -124,31 +141,64 @@ class SalesHistoryView(QWidget):
         layout.addWidget(self.table)
 
         # ---------- Total del período ----------
-        self.lbl_total_periodo = QLabel("Total del período: $0")
-        self.lbl_total_periodo.setStyleSheet(
-            "font-size: 14px; font-weight: 800; color: #0f172a; margin-top: 8px;"
+        total_bar = QFrame()
+        total_bar.setStyleSheet(f"""
+            QFrame {{
+                background: {COLOR_BROWN};
+                border-radius: 10px;
+            }}
+        """)
+        tb_lay = QHBoxLayout(total_bar)
+        tb_lay.setContentsMargins(16, 10, 16, 10)
+        lbl_t_txt = QLabel("TOTAL DEL PERÍODO")
+        lbl_t_txt.setStyleSheet(
+            f"font-size: 12px; font-weight: 800; color: {COLOR_CREAM}; letter-spacing: 1px; border: none;"
         )
-        layout.addWidget(self.lbl_total_periodo)
+        self.lbl_total_periodo = QLabel("$0")
+        self.lbl_total_periodo.setStyleSheet(
+            "font-size: 18px; font-weight: 900; color: #F8A91F; border: none;"
+        )
+        tb_lay.addWidget(lbl_t_txt)
+        tb_lay.addStretch()
+        tb_lay.addWidget(self.lbl_total_periodo)
+        layout.addWidget(total_bar)
 
         self._cargar_ordenes()
 
     # ------------------------------------------------------------------
+    def recargar(self):
+        """Recarga el historial automáticamente, avanzando 'Hasta' si cambió el día."""
+        hoy = QDate.currentDate()
+        if hoy != self._ultima_fecha_hoy:
+            if self.date_hasta.date() == self._ultima_fecha_hoy:
+                self.date_hasta.blockSignals(True)
+                self.date_hasta.setDate(hoy)
+                self.date_hasta.blockSignals(False)
+            self._ultima_fecha_hoy = hoy
+        self._cargar_ordenes()
+
     def _cargar_ordenes(self):
         conn = get_connection()
         cur = conn.cursor()
 
         query = """
             SELECT o.id, o.numero, o.fecha, o.creado_en, o.customer_id,
-                   o.customer_name, o.medio_pago, o.km_delivery, o.costo_delivery,
+                   o.customer_name, c.dni AS customer_dni,
+                   o.medio_pago, o.km_delivery, o.costo_delivery,
                    o.subtotal, o.total, o.observaciones
             FROM orders o
+            LEFT JOIN customers c ON c.id = o.customer_id
             WHERE o.estado = 'pagada'
         """
         params = []
 
         busqueda = self.edit_buscar.text().strip()
         if busqueda:
-            query += " AND (o.customer_name LIKE ? OR o.numero LIKE ? OR o.customer_id LIKE ?)"
+            query += (
+                " AND (COALESCE(o.customer_name, '') LIKE ?"
+                " OR CAST(o.numero AS TEXT) LIKE ?"
+                " OR COALESCE(c.dni, '') LIKE ?)"
+            )
             params.extend([f"%{busqueda}%", f"%{busqueda}%", f"%{busqueda}%"])
 
         medio = self.combo_medio.currentText()
@@ -167,48 +217,60 @@ class SalesHistoryView(QWidget):
         query += " AND o.fecha BETWEEN ? AND ?"
         params.extend([desde, hasta])
 
-        query += " ORDER BY o.creado_en DESC"
+        query += " ORDER BY o.id DESC"
 
         ordenes = cur.execute(query, params).fetchall()
+        conn.close()
 
-        # Obtener DNI de clientes
         self.table.setRowCount(len(ordenes))
         total_general = 0
 
         for i, o in enumerate(ordenes):
-            dni = ""
-            if o["customer_id"]:
-                c = cur.execute(
-                    "SELECT dni FROM customers WHERE id=?", (o["customer_id"],)
-                ).fetchone()
-                if c:
-                    dni = c["dni"] or ""
+            item_num = QTableWidgetItem(f"#{int(o['numero']):04d}")
+            item_num.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            item_num.setData(Qt.ItemDataRole.UserRole, o["id"])
+            self.table.setItem(i, 0, item_num)
 
-            self.table.setItem(i, 0, QTableWidgetItem(str(o["numero"])))
-            self.table.setItem(i, 1, QTableWidgetItem(o["fecha"] or ""))
+            hora = ""
+            if o["creado_en"] and len(o["creado_en"]) >= 16:
+                hora = " " + o["creado_en"][11:16]
+            self.table.setItem(i, 1, QTableWidgetItem(f"{o['fecha'] or ''}{hora}"))
             self.table.setItem(i, 2, QTableWidgetItem(o["customer_name"] or "Consumidor final"))
-            self.table.setItem(i, 3, QTableWidgetItem(dni))
+            self.table.setItem(i, 3, QTableWidgetItem(o["customer_dni"] or "—"))
             self.table.setItem(i, 4, QTableWidgetItem(o["medio_pago"] or "Efectivo"))
+
             tipo_txt = "Delivery" if (o["km_delivery"] or 0) > 0 else "Mostrador"
-            self.table.setItem(i, 5, QTableWidgetItem(tipo_txt))
-            self.table.setItem(i, 6, QTableWidgetItem(format_money(o["subtotal"] or 0)))
-            self.table.setItem(i, 7, QTableWidgetItem(format_money(o["costo_delivery"] or 0)))
-            self.table.setItem(i, 8, QTableWidgetItem(format_money(o["total"] or 0)))
-            self.table.setItem(i, 8, QTableWidgetItem(format_money(o["total"] or 0)))
-            self.table.item(i, 8).setData(Qt.ItemDataRole.UserRole, o["id"])
+            item_tipo = QTableWidgetItem(tipo_txt)
+            item_tipo.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.table.setItem(i, 5, item_tipo)
+
+            item_sub = QTableWidgetItem(format_money(o["subtotal"] or 0))
+            item_sub.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(i, 6, item_sub)
+
+            item_del = QTableWidgetItem(format_money(o["costo_delivery"] or 0))
+            item_del.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(i, 7, item_del)
+
+            item_tot = QTableWidgetItem(format_money(o["total"] or 0))
+            item_tot.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(i, 8, item_tot)
 
             total_general += o["total"] or 0
 
-        conn.close()
+        self.lbl_count.setText(f"{len(ordenes)} {'orden' if len(ordenes) == 1 else 'órdenes'}")
+        self.lbl_total_periodo.setText(format_money(total_general))
 
-        self.lbl_total_periodo.setText(
-            f"Total del período: {format_money(total_general)}"
-        )
+        self.table.resizeColumnsToContents()
+        for col, min_w in ((0, 76), (1, 132), (3, 92), (4, 108), (5, 90), (6, 86), (7, 78), (8, 88)):
+            if self.table.columnWidth(col) < min_w:
+                self.table.setColumnWidth(col, min_w)
 
     # ------------------------------------------------------------------
     def _ver_detalle(self, index):
         row = index.row()
-        order_id = self.table.item(row, 8).data(Qt.ItemDataRole.UserRole)
+        item_num = self.table.item(row, 0)
+        order_id = item_num.data(Qt.ItemDataRole.UserRole) if item_num else None
         if not order_id:
             return
 
@@ -229,28 +291,25 @@ class SalesHistoryView(QWidget):
             return
 
         detalle = (
-            f"Comanda #{o['numero']}\n"
-            f"Fecha: {o['fecha']} {o['creado_en'][11:] if o['creado_en'] else ''}\n"
+            f"Comanda #{int(o['numero']):04d}\n"
+            f"Fecha: {o['fecha']} {o['creado_en'][11:16] if o['creado_en'] and len(o['creado_en']) >= 16 else ''}\n"
             f"Cliente: {o['customer_name'] or 'Consumidor final'}\n"
-            f"Medio de pago: {o['medio_pago']}\n"
-            f"Delivery: {o['km_delivery'] or 0} km (${o['costo_delivery'] or 0})\n"
+            f"Medio de pago: {o['medio_pago'] or 'Efectivo'}\n"
+            f"Delivery: {o['km_delivery'] or 0} km ({format_money(o['costo_delivery'] or 0)})\n"
             f"Observaciones: {o['observaciones'] or '—'}\n\n"
             f"ÍTEMS:\n"
         )
         for it in items:
-            detalle += (
-                f"• {it['nombre_snapshot']} x{it['qty']} = ${it['total_linea']:,}\n"
-                .replace(",", ".")
-            )
+            detalle += f"• {it['nombre_snapshot']} x{it['qty']} = {format_money(it['total_linea'])}\n"
             if it["opcion_proteina"]:
                 detalle += f"      ({it['opcion_proteina']})\n"
             if it["nota_cocina"]:
                 detalle += f"      Nota: {it['nota_cocina']}\n"
 
-        detalle += f"\nTOTAL: ${o['total']:,}".replace(",", ".")
+        detalle += f"\nTOTAL: {format_money(o['total'] or 0)}"
 
         msg = QMessageBox(self)
-        msg.setWindowTitle(f"Detalle Comanda #{o['numero']}")
+        msg.setWindowTitle(f"Detalle Comanda #{int(o['numero']):04d}")
         msg.setText(detalle)
         msg.setStandardButtons(QMessageBox.StandardButton.Ok)
         msg.exec()

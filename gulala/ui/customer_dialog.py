@@ -1,10 +1,10 @@
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QFormLayout, QLineEdit, QTextEdit,
-    QPushButton, QDialogButtonBox, QLabel, QMessageBox
+    QDialog, QVBoxLayout, QFormLayout, QLineEdit,
+    QDialogButtonBox, QLabel, QMessageBox,
 )
-from PyQt6.QtCore import Qt
 
 from database.connection import get_connection
+from config import BTN_PRIMARY_QSS, BTN_SECONDARY_QSS, COLOR_ORANGE, COLOR_BROWN_MUTED
 
 
 class CustomerDialog(QDialog):
@@ -13,13 +13,17 @@ class CustomerDialog(QDialog):
     def __init__(self, parent=None, customer_id=None):
         super().__init__(parent)
         self.customer_id = customer_id
+        self.saved_customer_id = customer_id
         self.setWindowTitle("Nuevo cliente" if customer_id is None else "Editar cliente")
         self.setMinimumWidth(450)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
+        layout.setSpacing(14)
+
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        form.setSpacing(10)
 
         self.edit_nombre = QLineEdit()
         self.edit_dni = QLineEdit()
@@ -27,17 +31,16 @@ class CustomerDialog(QDialog):
         self.edit_whatsapp.setPlaceholderText("Ej: +54 9 11 1234-5678")
 
         self.lbl_puntos = QLabel("0")
-        self.lbl_puntos.setStyleSheet("font-size: 16px; font-weight: 800; color: #EA580C;")
+        self.lbl_puntos.setStyleSheet(f"font-size: 16px; font-weight: 900; color: {COLOR_ORANGE};")
         self.lbl_puntos_edicion = QLabel(
             "Los puntos se acumulan automáticamente con cada compra."
         )
-        self.lbl_puntos_edicion.setStyleSheet("font-size: 12px; color: #64748b;")
+        self.lbl_puntos_edicion.setStyleSheet(f"font-size: 12px; color: {COLOR_BROWN_MUTED};")
 
         form.addRow("Nombre *:", self.edit_nombre)
         form.addRow("DNI *:", self.edit_dni)
         form.addRow("WhatsApp / Teléfono:", self.edit_whatsapp)
 
-        # Campo de puntos: editable solo en modo creación (luego se acumulan automáticamente)
         self.spin_puntos = None
         if customer_id is None:
             self.spin_puntos = QLineEdit()
@@ -56,6 +59,8 @@ class CustomerDialog(QDialog):
         )
         buttons.button(QDialogButtonBox.StandardButton.Save).setText("Guardar")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        buttons.button(QDialogButtonBox.StandardButton.Save).setStyleSheet(BTN_PRIMARY_QSS)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setStyleSheet(BTN_SECONDARY_QSS)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -66,8 +71,7 @@ class CustomerDialog(QDialog):
     # ------------------------------------------------------------------
     def _load_customer(self):
         conn = get_connection()
-        cur = conn.cursor()
-        c = cur.execute("SELECT * FROM customers WHERE id=?", (self.customer_id,)).fetchone()
+        c = conn.execute("SELECT * FROM customers WHERE id=?", (self.customer_id,)).fetchone()
         conn.close()
         if not c:
             return
@@ -100,25 +104,24 @@ class CustomerDialog(QDialog):
         try:
             if self.customer_id:
                 cur.execute(
-                    """
-                    UPDATE customers SET nombre=?, dni=?, whatsapp=?
-                    WHERE id=?
-                    """,
+                    "UPDATE customers SET nombre=?, dni=?, whatsapp=? WHERE id=?",
                     (nombre, dni, whatsapp, self.customer_id),
                 )
+                self.saved_customer_id = self.customer_id
             else:
                 cur.execute(
                     """
                     INSERT INTO customers (nombre, dni, whatsapp, puntos_acumulados, creado_en)
-                    VALUES (?,?,?,?, datetime('now'))
+                    VALUES (?,?,?,?, datetime('now','localtime'))
                     """,
                     (nombre, dni, whatsapp, puntos),
                 )
+                self.saved_customer_id = cur.lastrowid
             conn.commit()
             self.accept()
         except Exception as e:
             conn.rollback()
-            if "UNIQUE" in str(e).upper() or "unique" in str(e):
+            if "UNIQUE" in str(e).upper():
                 QMessageBox.warning(
                     self, "Error", "Ya existe un cliente con ese DNI. El DNI debe ser único."
                 )

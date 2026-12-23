@@ -1,36 +1,46 @@
+import os
 from datetime import date
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget,
     QTableWidgetItem, QHeaderView, QAbstractItemView, QFrame, QLineEdit,
-    QComboBox, QMessageBox
+    QComboBox, QMessageBox,
 )
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QKeySequence
+from PyQt6.QtCore import Qt, pyqtSignal, QByteArray
+from PyQt6.QtGui import QKeySequence, QPixmap
 
 from database.connection import get_connection
 from ui.customer_select_dialog import CustomerSelectDialog
-from config import COLOR_PRIMARIO, COLOR_PRIMARIO_HOVER, format_money
+from config import (
+    LOGO_PATH, MAX_DELIVERY_KM,
+    COLOR_ORANGE, COLOR_ORANGE_HOVER, COLOR_YELLOW, COLOR_YELLOW_SOFT,
+    COLOR_CREAM, COLOR_CREAM_LIGHT, COLOR_BORDER, COLOR_BORDER_STRONG,
+    COLOR_BROWN, COLOR_BROWN_MUTED, COLOR_PELIGRO, COLOR_PELIGRO_SOFT,
+    format_money,
+)
 
 
 class OrderPanel(QWidget):
     """
     Panel lateral derecho: vista previa del ticket del cliente.
-    Muestra los ítems cargados, delivery, medio de pago y total,
-    con el botón de cobro (atajo F12).
+    Se actualiza automáticamente ante cambios de clientes, tarifas y ventas.
     """
 
     cobrar_solicitado = pyqtSignal(dict)
+    clientes_modificados = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        # Ancho flexible: se adapta al espacio disponible sin empujar el contenido
-        self.setMinimumWidth(270)
-        self.setMaximumWidth(380)
+        self.setMinimumWidth(290)
+        self.setMaximumWidth(390)
         self.setObjectName("OrderPanel")
-        self.setStyleSheet(
-            "QWidget#OrderPanel { background: #FFFBF7; border-left: 1px solid #FED7AA; }"
-        )
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            QWidget#OrderPanel {{
+                background: {COLOR_CREAM_LIGHT};
+                border-left: 2px solid {COLOR_BORDER};
+            }}
+        """)
 
         self.items = []
         self.customer_id = None
@@ -41,30 +51,70 @@ class OrderPanel(QWidget):
         self._bloqueo_cobro = False
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(9)
 
-        # ---------- Título del ticket ----------
-        fila_titulo = QHBoxLayout()
-        lbl_ticket = QLabel("TICKET")
+        # ---------- Encabezado tipo ticket con mini logo ----------
+        top_card = QFrame()
+        top_card.setStyleSheet(f"""
+            QFrame {{
+                background: {COLOR_BROWN};
+                border-radius: 10px;
+                border-bottom: 3px solid {COLOR_YELLOW};
+            }}
+        """)
+        top_lay = QHBoxLayout(top_card)
+        top_lay.setContentsMargins(10, 8, 10, 8)
+        top_lay.setSpacing(8)
+
+        self.mini_logo = QLabel()
+        self.mini_logo.setFixedSize(32, 32)
+        self.mini_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.mini_logo.setStyleSheet("background: #FFFFFF; border-radius: 6px; padding: 2px; border: none;")
+        self._cargar_mini_logo()
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(0)
+        lbl_ticket = QLabel("TICKET ACTUAL")
         lbl_ticket.setStyleSheet(
-            f"font-size: 20px; font-weight: 900; color: {COLOR_PRIMARIO}; letter-spacing: 1px;"
+            f"font-size: 14px; font-weight: 900; color: {COLOR_YELLOW}; letter-spacing: 1px; background: transparent; border: none;"
         )
-        self.lbl_ticket_num = QLabel("#---")
-        self.lbl_ticket_num.setStyleSheet("font-size: 15px; font-weight: 700; color: #9A3412;")
-        fila_titulo.addWidget(lbl_ticket)
-        fila_titulo.addWidget(self.lbl_ticket_num)
-        fila_titulo.addStretch()
-        layout.addLayout(fila_titulo)
+        lbl_sub = QLabel("Vista previa de venta")
+        lbl_sub.setStyleSheet(
+            f"font-size: 10px; font-weight: 600; color: {COLOR_CREAM}; background: transparent; border: none;"
+        )
+        title_col.addWidget(lbl_ticket)
+        title_col.addWidget(lbl_sub)
 
-        # ---------- Cliente (botón naranja con hover) ----------
+        self.lbl_ticket_num = QLabel("#0001")
+        self.lbl_ticket_num.setStyleSheet(f"""
+            QLabel {{
+                background: {COLOR_ORANGE};
+                color: #FFFFFF;
+                font-size: 13px;
+                font-weight: 900;
+                padding: 4px 8px;
+                border-radius: 6px;
+                border: none;
+            }}
+        """)
+
+        top_lay.addWidget(self.mini_logo)
+        top_lay.addLayout(title_col)
+        top_lay.addStretch()
+        top_lay.addWidget(self.lbl_ticket_num)
+        layout.addWidget(top_card)
+
+        # ---------- Cliente (seleccionar + quitar rápido) ----------
+        cli_row = QHBoxLayout()
+        cli_row.setSpacing(6)
         self.btn_cliente = QPushButton("👤  Consumidor final")
         self.btn_cliente.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_cliente.setToolTip("Asociar un cliente registrado (por DNI)")
+        self.btn_cliente.setToolTip("Asociar un cliente registrado (por DNI o nombre)")
         self.btn_cliente.setStyleSheet(f"""
             QPushButton {{
-                background: {COLOR_PRIMARIO};
-                color: #ffffff;
+                background: {COLOR_ORANGE};
+                color: #FFFFFF;
                 border: none;
                 border-radius: 8px;
                 padding: 9px 12px;
@@ -72,12 +122,33 @@ class OrderPanel(QWidget):
                 font-weight: 700;
                 text-align: left;
             }}
-            QPushButton:hover {{ background: {COLOR_PRIMARIO_HOVER}; }}
+            QPushButton:hover {{ background: {COLOR_ORANGE_HOVER}; }}
         """)
         self.btn_cliente.clicked.connect(self._seleccionar_cliente)
-        layout.addWidget(self.btn_cliente)
 
-        # ---------- Lista de ítems (ocupa la mayor parte) ----------
+        self.btn_quitar_cliente = QPushButton("✕")
+        self.btn_quitar_cliente.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_quitar_cliente.setFixedSize(36, 36)
+        self.btn_quitar_cliente.setToolTip("Volver a Consumidor final")
+        self.btn_quitar_cliente.setStyleSheet(f"""
+            QPushButton {{
+                background: {COLOR_CREAM};
+                color: {COLOR_BROWN};
+                border: 1px solid {COLOR_BORDER_STRONG};
+                border-radius: 8px;
+                font-size: 13px;
+                font-weight: 900;
+            }}
+            QPushButton:hover {{ background: {COLOR_PELIGRO_SOFT}; color: {COLOR_PELIGRO}; border-color: {COLOR_PELIGRO}; }}
+        """)
+        self.btn_quitar_cliente.clicked.connect(self._limpiar_cliente)
+        self.btn_quitar_cliente.setVisible(False)
+
+        cli_row.addWidget(self.btn_cliente, stretch=1)
+        cli_row.addWidget(self.btn_quitar_cliente)
+        layout.addLayout(cli_row)
+
+        # ---------- Lista de ítems ----------
         self.table = QTableWidget()
         self.table.setColumnCount(3)
         self.table.setHorizontalHeaderLabels(["Ítem", "Cant.", "Importe"])
@@ -88,41 +159,42 @@ class OrderPanel(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setAlternatingRowColors(False)
-        self.table.setStyleSheet("""
-            QTableWidget {
-                background: #ffffff;
-                border: 1px dashed #FDBA74;
-                border-radius: 8px;
+        self.table.setWordWrap(True)
+        self.table.setStyleSheet(f"""
+            QTableWidget {{
+                background: #FFFFFF;
+                border: 1.5px dashed {COLOR_BORDER_STRONG};
+                border-radius: 10px;
                 font-size: 12px;
-                color: #431407;
-            }
-            QTableWidget::item { padding: 3px 4px; }
-            QHeaderView::section {
-                background: #FFF1E8;
-                color: #9A3412;
-                font-weight: 700;
+                color: {COLOR_BROWN};
+                gridline-color: {COLOR_CREAM};
+            }}
+            QTableWidget::item {{ padding: 4px 5px; }}
+            QHeaderView::section {{
+                background: {COLOR_CREAM};
+                color: {COLOR_BROWN};
+                font-weight: 800;
                 font-size: 11px;
                 border: none;
-                border-bottom: 1px solid #FED7AA;
-                padding: 4px;
-            }
+                border-bottom: 1.5px solid {COLOR_BORDER_STRONG};
+                padding: 5px;
+            }}
         """)
         layout.addWidget(self.table, stretch=1)
 
         btn_quitar = QPushButton("🗑  Quitar ítem seleccionado")
         btn_quitar.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_quitar.setStyleSheet("""
-            QPushButton {
-                background: transparent;
+        btn_quitar.setStyleSheet(f"""
+            QPushButton {{
+                background: #FFFFFF;
                 border: 1px solid #FCA5A5;
-                color: #DC2626;
-                border-radius: 6px;
-                padding: 4px 8px;
+                color: {COLOR_PELIGRO};
+                border-radius: 7px;
+                padding: 5px 8px;
                 font-size: 11px;
-                font-weight: 600;
-            }
-            QPushButton:hover { background: #FEF2F2; }
+                font-weight: 700;
+            }}
+            QPushButton:hover {{ background: {COLOR_PELIGRO_SOFT}; border-color: {COLOR_PELIGRO}; }}
         """)
         btn_quitar.clicked.connect(self._quitar_item)
         layout.addWidget(btn_quitar)
@@ -130,63 +202,49 @@ class OrderPanel(QWidget):
         # ---------- Delivery compacto ----------
         del_frame = QFrame()
         del_frame.setStyleSheet(
-            "QFrame { background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 8px; }"
+            f"QFrame {{ background: #FFFFFF; border: 1.5px solid {COLOR_BORDER}; border-radius: 8px; }}"
         )
         del_lay = QHBoxLayout(del_frame)
-        del_lay.setContentsMargins(8, 6, 8, 6)
+        del_lay.setContentsMargins(10, 6, 10, 6)
         del_lay.setSpacing(6)
 
-        lbl_del = QLabel("🚚")
+        lbl_del = QLabel("🚚 Delivery:")
+        lbl_del.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {COLOR_BROWN}; border: none;")
+
         self.edit_km = QLineEdit()
         self.edit_km.setPlaceholderText("km")
-        self.edit_km.setFixedWidth(48)
-        self.edit_km.setStyleSheet("""
-            QLineEdit {
-                border: 1px solid #FDBA74;
-                border-radius: 5px;
-                padding: 3px 6px;
-                font-size: 12px;
-                background: #ffffff;
-            }
-            QLineEdit:focus { border-color: #EA580C; }
-        """)
+        self.edit_km.setFixedWidth(54)
         self.edit_km.textChanged.connect(self._calcular_delivery)
+
+        lbl_arrow = QLabel("→")
+        lbl_arrow.setStyleSheet(f"color: {COLOR_BROWN_MUTED}; font-weight: 800; border: none;")
 
         self.lbl_costo_delivery = QLabel("$0")
         self.lbl_costo_delivery.setStyleSheet(
-            "font-size: 12px; font-weight: 800; color: #9A3412;"
+            f"font-size: 12px; font-weight: 900; color: {COLOR_ORANGE}; border: none;"
         )
 
         del_lay.addWidget(lbl_del)
         del_lay.addWidget(self.edit_km)
-        del_lay.addWidget(QLabel("→"))
+        del_lay.addWidget(lbl_arrow)
         del_lay.addWidget(self.lbl_costo_delivery)
         del_lay.addStretch()
         layout.addWidget(del_frame)
 
         self.lbl_advertencia_km = QLabel("")
         self.lbl_advertencia_km.setStyleSheet(
-            "color: #DC2626; font-size: 10px; font-weight: 700;"
+            f"color: {COLOR_PELIGRO}; font-size: 11px; font-weight: 700;"
         )
         self.lbl_advertencia_km.setWordWrap(True)
+        self.lbl_advertencia_km.setVisible(False)
         layout.addWidget(self.lbl_advertencia_km)
 
         # ---------- Medio de pago ----------
         pago_row = QHBoxLayout()
         lbl_pago = QLabel("Pago:")
-        lbl_pago.setStyleSheet("font-size: 12px; font-weight: 700; color: #7C2D12;")
+        lbl_pago.setStyleSheet(f"font-size: 12px; font-weight: 800; color: {COLOR_BROWN};")
         self.combo_pago = QComboBox()
         self.combo_pago.addItems(["Efectivo", "Tarjeta", "Transferencia"])
-        self.combo_pago.setStyleSheet("""
-            QComboBox {
-                border: 1px solid #FDBA74;
-                border-radius: 6px;
-                padding: 4px 8px;
-                font-size: 12px;
-                background: #ffffff;
-            }
-            QComboBox:focus { border-color: #EA580C; }
-        """)
         self.combo_pago.currentTextChanged.connect(self._set_medio_pago)
         pago_row.addWidget(lbl_pago)
         pago_row.addWidget(self.combo_pago, stretch=1)
@@ -194,43 +252,50 @@ class OrderPanel(QWidget):
 
         # ---------- Totales ----------
         frame_totales = QFrame()
-        frame_totales.setStyleSheet("""
-            QFrame {
-                background: #ffffff;
-                border: 1px solid #FED7AA;
-                border-radius: 8px;
-            }
+        frame_totales.setStyleSheet(f"""
+            QFrame {{
+                background: #FFFFFF;
+                border: 1.5px solid {COLOR_BORDER_STRONG};
+                border-radius: 10px;
+            }}
         """)
         tot_layout = QVBoxLayout(frame_totales)
-        tot_layout.setContentsMargins(10, 8, 10, 8)
+        tot_layout.setContentsMargins(12, 9, 12, 9)
         tot_layout.setSpacing(4)
 
         self.lbl_subtotal = self._fila_total("Subtotal", "$0")
         self.lbl_delivery_row = self._fila_total("Delivery", "$0")
+
+        sep = QFrame()
+        sep.setFixedHeight(1)
+        sep.setStyleSheet(f"background: {COLOR_CREAM}; border: none;")
+
         self.lbl_total = self._fila_total("TOTAL", "$0", grande=True)
 
         tot_layout.addLayout(self.lbl_subtotal)
         tot_layout.addLayout(self.lbl_delivery_row)
+        tot_layout.addWidget(sep)
         tot_layout.addLayout(self.lbl_total)
         layout.addWidget(frame_totales)
 
         # ---------- Botón cobrar (F12) ----------
         self.btn_cobrar = QPushButton("COBRAR / PAGAR  (F12)")
         self.btn_cobrar.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_cobrar.setFixedHeight(46)
+        self.btn_cobrar.setFixedHeight(48)
         self.btn_cobrar.setShortcut(QKeySequence("F12"))
-        self.btn_cobrar.setToolTip("Cobrar el pedido (F12)")
+        self.btn_cobrar.setToolTip("Cobrar el pedido y emitir tickets (F12)")
         self.btn_cobrar.setStyleSheet(f"""
             QPushButton {{
-                background: {COLOR_PRIMARIO};
-                color: #ffffff;
+                background: {COLOR_ORANGE};
+                color: #FFFFFF;
                 font-weight: 900;
                 font-size: 14px;
-                border-radius: 9px;
-                letter-spacing: 1px;
+                border-radius: 10px;
+                border-bottom: 3px solid {COLOR_BROWN};
+                letter-spacing: 0.8px;
             }}
-            QPushButton:hover {{ background: {COLOR_PRIMARIO_HOVER}; }}
-            QPushButton:disabled {{ background: #d6d3d1; }}
+            QPushButton:hover {{ background: {COLOR_ORANGE_HOVER}; }}
+            QPushButton:disabled {{ background: {COLOR_BORDER}; color: {COLOR_BROWN_MUTED}; border-bottom: none; }}
         """)
         self.btn_cobrar.clicked.connect(self._cobrar)
         layout.addWidget(self.btn_cobrar)
@@ -239,15 +304,41 @@ class OrderPanel(QWidget):
         self._actualizar_tabla()
 
     # ------------------------------------------------------------------
+    def _cargar_mini_logo(self):
+        pixmap = None
+        if os.path.exists(LOGO_PATH):
+            pixmap = QPixmap(LOGO_PATH)
+        else:
+            try:
+                conn = get_connection()
+                row = conn.execute("SELECT value FROM settings WHERE key='logo_bytes'").fetchone()
+                conn.close()
+                if row and row["value"]:
+                    pixmap = QPixmap()
+                    pixmap.loadFromData(QByteArray.fromHex(row["value"].encode()))
+            except Exception:
+                pass
+        if pixmap and not pixmap.isNull():
+            self.mini_logo.setPixmap(
+                pixmap.scaled(28, 28, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            )
+            self.mini_logo.setText("")
+        else:
+            self.mini_logo.setPixmap(QPixmap())
+            self.mini_logo.setText("🌯")
+
+    # ------------------------------------------------------------------
     def _fila_total(self, etiqueta, valor, grande=False):
         h = QHBoxLayout()
         l1 = QLabel(etiqueta)
         l1.setStyleSheet(
-            f"font-size: {'14px' if grande else '12px'}; font-weight: {'900' if grande else '600'}; color: #7C2D12;"
+            f"font-size: {'14px' if grande else '12px'}; font-weight: {'900' if grande else '700'}; "
+            f"color: {COLOR_BROWN}; border: none; background: transparent;"
         )
         l2 = QLabel(valor)
         l2.setStyleSheet(
-            f"font-size: {'19px' if grande else '13px'}; font-weight: 900; color: {COLOR_PRIMARIO if grande else '#0f172a'};"
+            f"font-size: {'20px' if grande else '13px'}; font-weight: 900; "
+            f"color: {COLOR_ORANGE if grande else COLOR_BROWN}; border: none; background: transparent;"
         )
         h.addWidget(l1)
         h.addStretch()
@@ -263,9 +354,40 @@ class OrderPanel(QWidget):
         conn.close()
         self.lbl_ticket_num.setText(f"#{r[0]:04d}")
 
+    def refrescar_datos(self):
+        """
+        Actualiza automáticamente el panel de venta:
+        - Mini logo
+        - Próximo número de comanda
+        - Nombre y puntos vigentes del cliente seleccionado (o reinicia si fue borrado)
+        - Costo de delivery según las tarifas actuales
+        """
+        self._cargar_mini_logo()
+        self._actualizar_numero_ticket()
+
+        if self.customer_id is not None:
+            conn = get_connection()
+            c = conn.execute(
+                "SELECT id, nombre, puntos_acumulados FROM customers WHERE id=?",
+                (self.customer_id,),
+            ).fetchone()
+            conn.close()
+            if c:
+                self.customer_name = c["nombre"]
+                self.btn_cliente.setText(
+                    f"👤  {c['nombre']}  ({c['puntos_acumulados'] or 0} pts)"
+                )
+                self.btn_quitar_cliente.setVisible(True)
+            else:
+                self._limpiar_cliente()
+
+        if self.edit_km.text().strip():
+            self._calcular_delivery()
+        else:
+            self._actualizar_totales(self._subtotal_actual())
+
     # ------------------------------------------------------------------
     def agregar_item(self, item_dict):
-        """Agrega un ítem al pedido actual y lo refleja en el ticket."""
         self.items.append(item_dict)
         self._actualizar_tabla()
 
@@ -277,19 +399,26 @@ class OrderPanel(QWidget):
             if it["opcion_proteina"]:
                 nombre += f" ({it['opcion_proteina']})"
             if it["excluded_ingredient_names"]:
-                nombre += " | Sin: " + ", ".join(it["excluded_ingredient_names"])
+                nombre += "\n  Sin: " + ", ".join(it["excluded_ingredient_names"])
             if it["side_nombre"]:
-                nombre += f" + {it['side_nombre']}"
+                nombre += f"\n  + {it['side_nombre']}"
             if it["drink_nombre"]:
-                nombre += f" + {it['drink_nombre']}"
+                nombre += f"\n  + {it['drink_nombre']}"
             for ex in it.get("extras", []):
-                nombre += f" + {ex['nombre']}"
+                nombre += f"\n  + {ex['nombre']}"
+            if it.get("nota_cocina"):
+                nombre += f"\n  Nota: {it['nota_cocina']}"
 
             self.table.setItem(i, 0, QTableWidgetItem(nombre))
-            self.table.setItem(i, 1, QTableWidgetItem(str(it["qty"])))
-            self.table.setItem(i, 2, QTableWidgetItem(format_money(it["line_total"])))
+            qty_item = QTableWidgetItem(str(it["qty"]))
+            qty_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.table.setItem(i, 1, qty_item)
+            tot_item = QTableWidgetItem(format_money(it["line_total"]))
+            tot_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(i, 2, tot_item)
             subtotal += it["line_total"]
 
+        self.table.resizeRowsToContents()
         self._actualizar_totales(subtotal)
 
     def _actualizar_totales(self, subtotal):
@@ -306,8 +435,15 @@ class OrderPanel(QWidget):
         del self.items[row]
         self._actualizar_tabla()
 
+    def _limpiar_cliente(self):
+        self.customer_id = None
+        self.customer_name = "Consumidor final"
+        self.btn_cliente.setText("👤  Consumidor final")
+        self.btn_quitar_cliente.setVisible(False)
+
     def _seleccionar_cliente(self):
         dlg = CustomerSelectDialog(self)
+        dlg.cliente_creado.connect(self.clientes_modificados.emit)
         if dlg.exec():
             conn = get_connection()
             c = conn.execute(
@@ -319,12 +455,14 @@ class OrderPanel(QWidget):
                 self.customer_id = c["id"]
                 self.customer_name = c["nombre"]
                 self.btn_cliente.setText(
-                    f"👤  {c['nombre']} ({c['puntos_acumulados'] or 0} pts)"
+                    f"👤  {c['nombre']}  ({c['puntos_acumulados'] or 0} pts)"
                 )
+                self.btn_quitar_cliente.setVisible(True)
 
     def _calcular_delivery(self):
         texto = self.edit_km.text().strip()
         self.lbl_advertencia_km.setText("")
+        self.lbl_advertencia_km.setVisible(False)
         if not texto:
             self.km = 0.0
             self.costo_delivery = 0
@@ -335,13 +473,17 @@ class OrderPanel(QWidget):
             km = float(texto.replace(",", "."))
         except ValueError:
             self.lbl_advertencia_km.setText("Kilómetros inválidos.")
+            self.lbl_advertencia_km.setVisible(True)
             self.costo_delivery = 0
             self.lbl_costo_delivery.setText("$0")
             self._actualizar_totales(self._subtotal_actual())
             return
 
-        if km > 10.0:
-            self.lbl_advertencia_km.setText("Máximo 10 km. No se efectúan deliveries.")
+        if km > MAX_DELIVERY_KM:
+            self.lbl_advertencia_km.setText(
+                f"Máximo {MAX_DELIVERY_KM:g} km. No se efectúan deliveries."
+            )
+            self.lbl_advertencia_km.setVisible(True)
             self.km = km
             self.costo_delivery = 0
             self.lbl_costo_delivery.setText("fuera de rango")
@@ -349,6 +491,7 @@ class OrderPanel(QWidget):
             return
         if km < 0:
             self.lbl_advertencia_km.setText("Kilómetros inválidos.")
+            self.lbl_advertencia_km.setVisible(True)
             self.costo_delivery = 0
             self.lbl_costo_delivery.setText("$0")
             self._actualizar_totales(self._subtotal_actual())
@@ -384,8 +527,11 @@ class OrderPanel(QWidget):
         if not self.items:
             QMessageBox.warning(self, "Error", "Agregá al menos un ítem antes de cobrar.")
             return
-        if self.km > 10.0:
-            QMessageBox.warning(self, "Error", "El delivery supera los 10 km permitidos. Corregí los kilómetros antes de cobrar.")
+        if self.km > MAX_DELIVERY_KM:
+            QMessageBox.warning(
+                self, "Error",
+                f"El delivery supera los {MAX_DELIVERY_KM:g} km permitidos. Corregí los kilómetros antes de cobrar.",
+            )
             return
 
         self._bloqueo_cobro = True
@@ -411,9 +557,7 @@ class OrderPanel(QWidget):
 
     def vaciar_pedido(self):
         self.items = []
-        self.customer_id = None
-        self.customer_name = "Consumidor final"
-        self.btn_cliente.setText("👤  Consumidor final")
+        self._limpiar_cliente()
         self.km = 0.0
         self.costo_delivery = 0
         self.edit_km.clear()
@@ -421,5 +565,6 @@ class OrderPanel(QWidget):
         self.combo_pago.setCurrentIndex(0)
         self.lbl_costo_delivery.setText("$0")
         self.lbl_advertencia_km.setText("")
+        self.lbl_advertencia_km.setVisible(False)
         self._actualizar_numero_ticket()
         self._actualizar_tabla()

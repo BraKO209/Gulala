@@ -1,11 +1,14 @@
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox,
-    QMessageBox, QFormLayout
+    QWidget, QVBoxLayout, QLabel, QPushButton, QComboBox,
+    QMessageBox, QFormLayout, QFrame,
 )
 from PyQt6.QtCore import Qt
+from PyQt6.QtPrintSupport import QPrinterInfo
 
 from database.connection import get_connection
-from PyQt6.QtPrintSupport import QPrinterInfo
+from config import (
+    COLOR_CREAM_LIGHT, COLOR_BORDER, COLOR_BROWN_MUTED, BTN_PRIMARY_QSS,
+)
 
 
 class PrintersSettingsWidget(QWidget):
@@ -21,10 +24,20 @@ class PrintersSettingsWidget(QWidget):
             "Seleccioná la impresora predeterminada para cada tipo de impresión. "
             "Si se deja en blanco, se usará la impresora predeterminada del sistema."
         )
-        instruccion.setStyleSheet("font-size: 12px; color: #64748b;")
+        instruccion.setStyleSheet(f"font-size: 12px; color: {COLOR_BROWN_MUTED};")
+        instruccion.setWordWrap(True)
         layout.addWidget(instruccion)
 
-        form = QFormLayout()
+        box = QFrame()
+        box.setStyleSheet(f"""
+            QFrame {{
+                background: {COLOR_CREAM_LIGHT};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 10px;
+                padding: 16px;
+            }}
+        """)
+        form = QFormLayout(box)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self.combo_ticket = QComboBox()
@@ -36,33 +49,27 @@ class PrintersSettingsWidget(QWidget):
 
         form.addRow("Impresora Ticket Cliente:", self.combo_ticket)
         form.addRow("Impresora Comanda Cocina:", self.combo_comanda)
-        layout.addLayout(form)
+        layout.addWidget(box)
 
         btn_guardar = QPushButton("Guardar impresoras")
         btn_guardar.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_guardar.setStyleSheet("""
-            QPushButton {
-                background: #EA580C;
-                color: #fff;
-                font-weight: 600;
-                padding: 10px 16px;
-                border-radius: 6px;
-                font-size: 13px;
-            }
-            QPushButton:hover { background: #C2410C; }
-        """)
+        btn_guardar.setStyleSheet(BTN_PRIMARY_QSS)
         btn_guardar.clicked.connect(self._guardar)
         layout.addWidget(btn_guardar)
 
         layout.addStretch()
+        self.recargar()
 
+    def recargar(self):
         self._cargar_configuracion()
 
-    # ------------------------------------------------------------------
     def _cargar_configuracion(self):
         conn = get_connection()
         cur = conn.cursor()
-        for key, combo in (("impresora_ticket", self.combo_ticket), ("impresora_comanda", self.combo_comanda)):
+        for key, combo in (
+            ("impresora_ticket", self.combo_ticket),
+            ("impresora_comanda", self.combo_comanda),
+        ):
             row = cur.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
             valor = row["value"] if row else ""
             idx = combo.findData(valor)

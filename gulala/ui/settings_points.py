@@ -1,10 +1,13 @@
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox,
-    QMessageBox, QFrame, QFormLayout
+    QWidget, QVBoxLayout, QLabel, QPushButton, QSpinBox,
+    QMessageBox, QFrame, QFormLayout,
 )
 from PyQt6.QtCore import Qt
 
 from database.connection import get_connection
+from config import (
+    COLOR_CREAM_LIGHT, COLOR_BORDER, COLOR_BROWN_MUTED, BTN_PRIMARY_QSS,
+)
 
 
 class PointsSettingsWidget(QWidget):
@@ -20,17 +23,18 @@ class PointsSettingsWidget(QWidget):
             "Configurá cuántos puntos se otorgan por cada compra. "
             "Estos puntos se acumulan en el perfil del cliente y se pueden canjear por premios o descuentos."
         )
-        instruccion.setStyleSheet("font-size: 12px; color: #64748b;")
+        instruccion.setStyleSheet(f"font-size: 12px; color: {COLOR_BROWN_MUTED};")
+        instruccion.setWordWrap(True)
         layout.addWidget(instruccion)
 
         form = QFrame()
-        form.setStyleSheet("""
-            QFrame {
-                background: #f8fafc;
-                border: 1px solid #e2e8f0;
-                border-radius: 8px;
+        form.setStyleSheet(f"""
+            QFrame {{
+                background: {COLOR_CREAM_LIGHT};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 10px;
                 padding: 16px;
-            }
+            }}
         """)
         fl = QFormLayout(form)
         fl.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
@@ -52,25 +56,16 @@ class PointsSettingsWidget(QWidget):
 
         btn_guardar = QPushButton("Guardar reglas de puntos")
         btn_guardar.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_guardar.setStyleSheet("""
-            QPushButton {
-                background: #EA580C;
-                color: #fff;
-                font-weight: 600;
-                padding: 10px 16px;
-                border-radius: 6px;
-                font-size: 13px;
-            }
-            QPushButton:hover { background: #C2410C; }
-        """)
+        btn_guardar.setStyleSheet(BTN_PRIMARY_QSS)
         btn_guardar.clicked.connect(self._guardar)
         layout.addWidget(btn_guardar)
 
         layout.addStretch()
+        self.recargar()
 
+    def recargar(self):
         self._cargar_configuracion()
 
-    # ------------------------------------------------------------------
     def _cargar_configuracion(self):
         conn = get_connection()
         cur = conn.cursor()
