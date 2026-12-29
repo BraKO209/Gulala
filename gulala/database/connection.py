@@ -223,13 +223,15 @@ def init_db():
     """)
     conn.commit()
 
-    # Migración: agregar columna puntos y es_combo_doble si la tabla ya existía sin ellas
+    # Migración: agregar columnas puntos, es_combo_doble y cantidad_items_combo si la tabla ya existía sin ellas
     try:
         cols = [row[1] for row in cur.execute("PRAGMA table_info(products)").fetchall()]
         if "puntos" not in cols:
             cur.execute("ALTER TABLE products ADD COLUMN puntos INTEGER DEFAULT 0")
         if "es_combo_doble" not in cols:
             cur.execute("ALTER TABLE products ADD COLUMN es_combo_doble INTEGER DEFAULT 0")
+        if "cantidad_items_combo" not in cols:
+            cur.execute("ALTER TABLE products ADD COLUMN cantidad_items_combo INTEGER DEFAULT 2")
         conn.commit()
     except Exception:
         pass

@@ -344,7 +344,7 @@ class ProductCustomizerDialog(QDialog):
 
         # Opción directa para armar un combo/promo de 2 burritos desde la ventana
         if not self.modo_parte_combo:
-            btn_combo_2 = QPushButton("🌯🌯  Armar como Combo / Promo (elegir y personalizar 2 burritos)")
+            btn_combo_2 = QPushButton("🌯🌯  Armar como Combo / Promo (elegir y personalizar 2 o más burritos)")
             btn_combo_2.setCursor(Qt.CursorShape.PointingHandCursor)
             btn_combo_2.setStyleSheet(f"""
                 QPushButton {{

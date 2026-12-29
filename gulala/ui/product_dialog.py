@@ -80,9 +80,24 @@ class ProductDialog(QDialog):
         self.check_proteina = QCheckBox("Tiene opción de proteína (carne / pollo / mixto / vegetariano)")
         self.check_proteina.setChecked(True)
         self.check_combo_doble = QCheckBox(
-            "Es combo / promo de 2 burritos (abre selección y personalización de 2 burritos)"
+            "Es combo / promo multiparte (permite elegir y personalizar 2 o más burritos/productos)"
         )
         self.check_combo_doble.setChecked(False)
+
+        combo_cant_row = QHBoxLayout()
+        combo_cant_row.setSpacing(8)
+        self.lbl_combo_cant = QLabel("Cantidad de burritos/productos incluidos:")
+        self.lbl_combo_cant.setStyleSheet(f"font-size: 12px; color: {COLOR_BROWN_MUTED};")
+        self.spin_combo_cant = QSpinBox()
+        self.spin_combo_cant.setRange(2, 20)
+        self.spin_combo_cant.setValue(2)
+        self.spin_combo_cant.setFixedWidth(72)
+        self.spin_combo_cant.setEnabled(False)
+        combo_cant_row.addWidget(self.lbl_combo_cant)
+        combo_cant_row.addWidget(self.spin_combo_cant)
+        combo_cant_row.addStretch()
+
+        self.check_combo_doble.toggled.connect(self.spin_combo_cant.setEnabled)
         self.combo_categoria.currentTextChanged.connect(self._auto_marcar_combo_por_categoria)
 
         form.addRow("Nombre *:", self.edit_nombre)
@@ -94,6 +109,7 @@ class ProductDialog(QDialog):
         form.addRow("", self.check_activo)
         form.addRow("", self.check_proteina)
         form.addRow("", self.check_combo_doble)
+        form.addRow("", combo_cant_row)
         main_lay.addLayout(form)
 
         # ----- Sección Receta / Ingredientes (crear + marcar + eliminar) -----
@@ -372,6 +388,9 @@ class ProductDialog(QDialog):
         self.check_proteina.setChecked(bool(p["tiene_opcion_proteina"]))
         es_cd = p["es_combo_doble"] if "es_combo_doble" in p.keys() else 0
         self.check_combo_doble.setChecked(bool(es_cd))
+        cant_c = p["cantidad_items_combo"] if "cantidad_items_combo" in p.keys() and p["cantidad_items_combo"] else 2
+        self.spin_combo_cant.setValue(max(2, min(20, int(cant_c))))
+        self.spin_combo_cant.setEnabled(bool(es_cd))
 
         rec_ings = cur.execute(
             "SELECT ingredient_id FROM product_ingredients WHERE product_id=?", (self.product_id,)
@@ -397,6 +416,7 @@ class ProductDialog(QDialog):
         activo = 1 if self.check_activo.isChecked() else 0
         proteina = 1 if self.check_proteina.isChecked() else 0
         combo_doble = 1 if self.check_combo_doble.isChecked() else 0
+        cant_combo = int(self.spin_combo_cant.value()) if combo_doble else 2
 
         conn = get_connection()
         cur = conn.cursor()
@@ -406,11 +426,12 @@ class ProductDialog(QDialog):
                     """
                     UPDATE products
                     SET nombre=?, category_id=?, precio_con_papas=?, precio_con_nachos=?,
-                        puntos=?, descripcion=?, activo=?, tiene_opcion_proteina=?, es_combo_doble=?
+                        puntos=?, descripcion=?, activo=?, tiene_opcion_proteina=?,
+                        es_combo_doble=?, cantidad_items_combo=?
                     WHERE id=?
                     """,
                     (nombre, cat_id, precio_papas, precio_nachos, puntos,
-                     descripcion, activo, proteina, combo_doble, self.product_id),
+                     descripcion, activo, proteina, combo_doble, cant_combo, self.product_id),
                 )
                 cur.execute("DELETE FROM product_ingredients WHERE product_id=?", (self.product_id,))
             else:
@@ -418,11 +439,11 @@ class ProductDialog(QDialog):
                     """
                     INSERT INTO products
                         (nombre, category_id, precio_con_papas, precio_con_nachos, puntos,
-                         descripcion, activo, tiene_opcion_proteina, es_combo_doble)
-                    VALUES (?,?,?,?,?,?,?,?,?)
+                         descripcion, activo, tiene_opcion_proteina, es_combo_doble, cantidad_items_combo)
+                    VALUES (?,?,?,?,?,?,?,?,?,?)
                     """,
                     (nombre, cat_id, precio_papas, precio_nachos, puntos,
-                     descripcion, activo, proteina, combo_doble),
+                     descripcion, activo, proteina, combo_doble, cant_combo),
                 )
                 self.product_id = cur.lastrowid
 

@@ -11,7 +11,7 @@ from ui.product_customizer_dialog import ProductCustomizerDialog, _OPCION_QSS
 from config import (
     COLOR_ORANGE, COLOR_ORANGE_HOVER, COLOR_YELLOW, COLOR_YELLOW_SOFT,
     COLOR_CREAM, COLOR_CREAM_LIGHT, COLOR_BORDER, COLOR_BORDER_STRONG,
-    COLOR_BROWN, COLOR_BROWN_MUTED,
+    COLOR_BROWN, COLOR_BROWN_MUTED, COLOR_PELIGRO, COLOR_PELIGRO_SOFT,
     BTN_PRIMARY_QSS, BTN_SECONDARY_QSS, BTN_ACCENT_QSS,
     format_money,
 )
@@ -19,50 +19,62 @@ from config import (
 
 class ComboCustomizerDialog(QDialog):
     """
-    Ventana para armar un Combo o Promo de 2 burritos:
-    - Permite seleccionar Burrito 1 y Burrito 2 desde el menú de burritos activos.
-    - Ofrece abrir una ventana independiente de personalización (ProductCustomizerDialog)
-      para cada parte del combo (Burrito 1 y Burrito 2), o abrirlas en secuencia (1 -> 2).
-    - Configura acompañamiento, bebida, extras del combo, cantidad y nota general.
+    Ventana flexible para armar Combos o Promos de 2, 3 o más burritos / productos:
+    - Inicia con la cantidad configurada en el producto (por defecto 2) y permite agregar
+      más partes dinámicamente (+ Agregar otro burrito / producto) o quitar las excedentes.
+    - Cada parte tiene su propio botón para abrir una ventana independiente de personalización
+      (ProductCustomizerDialog), o se pueden recorrer todas en secuencia (1 -> N).
     """
 
     def __init__(self, parent=None, combo_product_id=None, default_burrito_1_id=None):
         super().__init__(parent)
         self.combo_product_id = combo_product_id
         self.default_burrito_1_id = default_burrito_1_id
-        self.setWindowTitle("Armar Combo / Promo (2 Burritos)")
+        self.setWindowTitle("Armar Combo / Promo")
         self.setModal(True)
 
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
             avail = screen.availableGeometry()
-            w = min(760, max(540, avail.width() - 60))
-            h = min(760, max(500, avail.height() - 70))
+            w = min(800, max(560, avail.width() - 60))
+            h = min(780, max(520, avail.height() - 70))
             self.resize(w, h)
             self.move(
                 avail.x() + (avail.width() - w) // 2,
                 avail.y() + (avail.height() - h) // 2,
             )
         else:
-            self.resize(740, 740)
+            self.resize(780, 760)
         self.setStyleSheet(_OPCION_QSS)
 
         self.combo_product = None
-        self.burritos = []  # lista de dicts de burritos activos
+        self.burritos = []
         self.sides = {}
         self.drinks = {}
         self.extras = {}
-        self._partes = {1: None, 2: None}  # dict con result_data de cada parte personalizada
+        self._slots = []  # lista de dicts: {"product_id": int, "custom": dict|None}
         self._cargar_datos()
 
         if not self.burritos:
             QMessageBox.warning(
                 self,
-                "Sin burritos",
-                "No hay burritos activos en el menú para armar el combo.",
+                "Sin productos",
+                "No hay burritos o productos activos en el menú para armar el combo.",
             )
             self.reject()
             return
+
+        self._cantidad_incluida = 2
+        if self.combo_product and self.combo_product.get("cantidad_items_combo"):
+            self._cantidad_incluida = max(2, int(self.combo_product["cantidad_items_combo"]))
+
+        # Inicializar las partes del combo
+        for i in range(self._cantidad_incluida):
+            if i == 0 and self.default_burrito_1_id is not None:
+                pid = self.default_burrito_1_id
+            else:
+                pid = self.burritos[i % len(self.burritos)]["id"]
+            self._slots.append({"product_id": pid, "custom": None})
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
@@ -77,12 +89,14 @@ class ComboCustomizerDialog(QDialog):
         hl.setContentsMargins(16, 12, 10, 12)
         col = QVBoxLayout()
         col.setSpacing(1)
-        titulo_combo = self.combo_product["nombre"] if self.combo_product else "COMBO / PROMO X2 BURRITOS"
+        titulo_combo = self.combo_product["nombre"] if self.combo_product else "COMBO / PROMO PERSONALIZADO"
         lbl_nombre = QLabel(titulo_combo)
         lbl_nombre.setStyleSheet(
             f"color: {COLOR_YELLOW}; font-size: 20px; font-weight: 900; background: transparent; border: none;"
         )
-        lbl_sub = QLabel("Elegí los 2 burritos y abrí la ventana de personalización para cada parte")
+        lbl_sub = QLabel(
+            "Elegí los burritos o productos del combo y personalizá cada parte en su propia ventana"
+        )
         lbl_sub.setStyleSheet(
             f"color: {COLOR_CREAM}; font-size: 12px; font-weight: 600; background: transparent; border: none;"
         )
@@ -126,81 +140,32 @@ class ComboCustomizerDialog(QDialog):
         inner_lay.setContentsMargins(2, 2, 8, 2)
         inner_lay.setSpacing(12)
 
-        # ---------- Tarjetas de Burrito 1 y Burrito 2 ----------
-        sec_bur = self._seccion(inner_lay, "SELECCIÓN Y PERSONALIZACIÓN DE LOS 2 BURRITOS")
+        # ---------- Partes del combo (dinámicas: 2, 3, 4...) ----------
+        sec_bur = self._seccion(inner_lay, "BURRITOS / PRODUCTOS DEL COMBO")
 
-        cards_row = QHBoxLayout()
-        cards_row.setSpacing(12)
+        self.slots_grid_widget = QWidget()
+        self.slots_grid_widget.setStyleSheet("background: transparent;")
+        self.slots_grid = QGridLayout(self.slots_grid_widget)
+        self.slots_grid.setContentsMargins(0, 0, 0, 0)
+        self.slots_grid.setSpacing(10)
+        sec_bur.addWidget(self.slots_grid_widget)
 
-        self.combos_burrito = {}
-        self.lbls_resumen = {}
-        self.lbls_estado = {}
+        acciones_slots = QHBoxLayout()
+        acciones_slots.setSpacing(8)
 
-        for num in (1, 2):
-            card = QFrame()
-            card.setStyleSheet(f"""
-                QFrame {{
-                    background: #FFFFFF;
-                    border: 1.5px solid {COLOR_BORDER_STRONG};
-                    border-radius: 10px;
-                }}
-                QLabel {{ border: none; background: transparent; }}
-            """)
-            cl = QVBoxLayout(card)
-            cl.setContentsMargins(12, 10, 12, 10)
-            cl.setSpacing(8)
+        self.btn_agregar_parte = QPushButton("+ Agregar otro burrito / producto")
+        self.btn_agregar_parte.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_agregar_parte.setStyleSheet(BTN_SECONDARY_QSS)
+        self.btn_agregar_parte.clicked.connect(self._agregar_parte)
 
-            top_c = QHBoxLayout()
-            lbl_p = QLabel(f"BURRITO {num}")
-            lbl_p.setStyleSheet(f"font-size: 13px; font-weight: 900; color: {COLOR_BROWN};")
-            lbl_est = QLabel("Receta estándar")
-            lbl_est.setStyleSheet(
-                f"font-size: 10px; font-weight: 800; color: {COLOR_BROWN_MUTED}; "
-                f"background: {COLOR_CREAM_LIGHT}; padding: 2px 8px; border-radius: 8px;"
-            )
-            top_c.addWidget(lbl_p)
-            top_c.addStretch()
-            top_c.addWidget(lbl_est)
-            cl.addLayout(top_c)
+        self.btn_personalizar_todos = QPushButton("🌯🌯  Personalizar todas las partes seguidas")
+        self.btn_personalizar_todos.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_personalizar_todos.setStyleSheet(BTN_ACCENT_QSS)
+        self.btn_personalizar_todos.clicked.connect(self._personalizar_todas_en_secuencia)
 
-            cb = QComboBox()
-            for b in self.burritos:
-                cb.addItem(b["nombre"], b["id"])
-            if num == 1 and self.default_burrito_1_id is not None:
-                idx = cb.findData(self.default_burrito_1_id)
-                if idx >= 0:
-                    cb.setCurrentIndex(idx)
-            elif num == 2 and len(self.burritos) > 1:
-                cb.setCurrentIndex(1)
-            cb.currentIndexChanged.connect(lambda _i, n=num: self._on_burrito_cambiado(n))
-            cl.addWidget(cb)
-
-            btn_pers = QPushButton(f"🌯  Personalizar Burrito {num}")
-            btn_pers.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn_pers.setStyleSheet(BTN_PRIMARY_QSS)
-            btn_pers.clicked.connect(lambda _c=False, n=num: self._personalizar_parte(n))
-            cl.addWidget(btn_pers)
-
-            lbl_res = QLabel("Con todos sus ingredientes (sin cambios).")
-            lbl_res.setWordWrap(True)
-            lbl_res.setStyleSheet(
-                f"font-size: 11px; color: {COLOR_BROWN_MUTED}; background: {COLOR_CREAM_LIGHT}; "
-                f"border-radius: 6px; padding: 6px 8px;"
-            )
-            cl.addWidget(lbl_res)
-
-            self.combos_burrito[num] = cb
-            self.lbls_resumen[num] = lbl_res
-            self.lbls_estado[num] = lbl_est
-            cards_row.addWidget(card, stretch=1)
-
-        sec_bur.addLayout(cards_row)
-
-        btn_ambos = QPushButton("🌯🌯  Abrir ventana de personalización para Burrito 1 y luego Burrito 2")
-        btn_ambos.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_ambos.setStyleSheet(BTN_ACCENT_QSS)
-        btn_ambos.clicked.connect(self._personalizar_ambos_en_secuencia)
-        sec_bur.addWidget(btn_ambos)
+        acciones_slots.addWidget(self.btn_agregar_parte)
+        acciones_slots.addWidget(self.btn_personalizar_todos, stretch=1)
+        sec_bur.addLayout(acciones_slots)
 
         # ----- ACOMPAÑAMIENTO DEL COMBO -----
         self.side_group = None
@@ -364,8 +329,7 @@ class ComboCustomizerDialog(QDialog):
         for cb in self.extra_checks.values():
             cb.toggled.connect(lambda _: self._actualizar_precio())
 
-        self._actualizar_resumen_parte(1)
-        self._actualizar_resumen_parte(2)
+        self._reconstruir_tarjetas_partes()
         self._actualizar_precio()
 
     # ------------------------------------------------------------------
@@ -374,17 +338,19 @@ class ComboCustomizerDialog(QDialog):
         cur = conn.cursor()
 
         if self.combo_product_id is not None:
+            cols_p = [r[1] for r in cur.execute("PRAGMA table_info(products)").fetchall()]
+            cant_expr = "IFNULL(p.cantidad_items_combo, 2)" if "cantidad_items_combo" in cols_p else "2"
             r = cur.execute(
-                """
+                f"""
                 SELECT p.id, p.nombre, p.precio_con_papas, p.precio_con_nachos,
-                       p.tiene_opcion_proteina, p.descripcion
+                       p.tiene_opcion_proteina, p.descripcion,
+                       {cant_expr} AS cantidad_items_combo
                 FROM products p WHERE p.id=?
                 """,
                 (self.combo_product_id,),
             ).fetchone()
             self.combo_product = dict(r) if r else None
 
-        # Burritos seleccionables (productos activos que NO son combos/promos dobles)
         rows_b = cur.execute(
             """
             SELECT p.id, p.nombre, p.precio_con_papas, p.precio_con_nachos,
@@ -398,7 +364,6 @@ class ComboCustomizerDialog(QDialog):
         ).fetchall()
         for r in rows_b:
             cat_up = (r["categoria"] or "").upper()
-            nom_up = (r["nombre"] or "").upper()
             es_combo = (
                 bool(r["es_combo_doble"])
                 or "COMBO" in cat_up
@@ -408,7 +373,6 @@ class ComboCustomizerDialog(QDialog):
             if not es_combo:
                 self.burritos.append(dict(r))
 
-        # Si por alguna razón no quedaron otros productos, permitir todos los activos
         if not self.burritos:
             self.burritos = [dict(r) for r in rows_b]
 
@@ -460,44 +424,167 @@ class ComboCustomizerDialog(QDialog):
         return lay
 
     # ------------------------------------------------------------------
-    def _on_burrito_cambiado(self, num: int):
-        # Si cambia de burrito, limpiar la personalización anterior de esa parte
-        self._partes[num] = None
-        self._actualizar_resumen_parte(num)
+    def _reconstruir_tarjetas_partes(self):
+        while self.slots_grid.count():
+            item = self.slots_grid.takeAt(0)
+            w = item.widget() if item else None
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+
+        total_partes = len(self._slots)
+        self.btn_personalizar_todos.setText(
+            f"🌯🌯  Personalizar todas las partes en secuencia (1 → {total_partes})"
+        )
+
+        for idx, slot in enumerate(self._slots):
+            num = idx + 1
+            es_adicional = self.combo_product is not None and idx >= self._cantidad_incluida
+
+            card = QFrame()
+            borde = COLOR_ORANGE if slot["custom"] else COLOR_BORDER_STRONG
+            card.setStyleSheet(f"""
+                QFrame {{
+                    background: #FFFFFF;
+                    border: 1.5px solid {borde};
+                    border-radius: 10px;
+                }}
+                QLabel {{ border: none; background: transparent; }}
+            """)
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(11, 9, 11, 9)
+            cl.setSpacing(7)
+
+            top_c = QHBoxLayout()
+            etq = f"PARTE {num} (EXTRA)" if es_adicional else f"BURRITO / PRODUCTO {num}"
+            lbl_p = QLabel(etq)
+            lbl_p.setStyleSheet(f"font-size: 12.5px; font-weight: 900; color: {COLOR_BROWN};")
+
+            lbl_est = QLabel("✓ Personalizado" if slot["custom"] else "Receta estándar")
+            if slot["custom"]:
+                lbl_est.setStyleSheet(
+                    f"font-size: 10px; font-weight: 800; color: #FFFFFF; "
+                    f"background: {COLOR_ORANGE}; padding: 2px 8px; border-radius: 8px;"
+                )
+            else:
+                lbl_est.setStyleSheet(
+                    f"font-size: 10px; font-weight: 800; color: {COLOR_BROWN_MUTED}; "
+                    f"background: {COLOR_CREAM_LIGHT}; padding: 2px 8px; border-radius: 8px;"
+                )
+
+            top_c.addWidget(lbl_p)
+            top_c.addStretch()
+            top_c.addWidget(lbl_est)
+
+            # Permitir quitar partes cuando hay más de 2
+            if total_partes > 2:
+                btn_rm = QPushButton("✕")
+                btn_rm.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn_rm.setFixedSize(24, 24)
+                btn_rm.setToolTip(f"Quitar parte {num}")
+                btn_rm.setStyleSheet(f"""
+                    QPushButton {{
+                        background: #FFF5F5; color: {COLOR_PELIGRO};
+                        border: 1px solid #FECACA; border-radius: 6px;
+                        font-size: 11px; font-weight: 900; padding: 0;
+                    }}
+                    QPushButton:hover {{ background: {COLOR_PELIGRO_SOFT}; border-color: {COLOR_PELIGRO}; }}
+                """)
+                btn_rm.clicked.connect(lambda _c=False, i=idx: self._quitar_parte(i))
+                top_c.addWidget(btn_rm)
+
+            cl.addLayout(top_c)
+
+            cb = QComboBox()
+            for b in self.burritos:
+                cb.addItem(b["nombre"], b["id"])
+            pos = cb.findData(slot["product_id"])
+            if pos >= 0:
+                cb.setCurrentIndex(pos)
+            cb.currentIndexChanged.connect(lambda _pos, i=idx, combo_box=cb: self._on_burrito_cambiado(i, combo_box))
+            cl.addWidget(cb)
+
+            btn_pers = QPushButton(f"🌯  Personalizar Parte {num}")
+            btn_pers.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_pers.setStyleSheet(BTN_PRIMARY_QSS)
+            btn_pers.clicked.connect(lambda _c=False, i=idx: self._personalizar_parte(i))
+            cl.addWidget(btn_pers)
+
+            desc = self._descripcion_parte(idx)
+            if not slot["custom"]:
+                desc += " — Con todos sus ingredientes."
+            lbl_res = QLabel(desc)
+            lbl_res.setWordWrap(True)
+            lbl_res.setStyleSheet(
+                f"font-size: 11px; color: {COLOR_BROWN_MUTED}; background: {COLOR_CREAM_LIGHT}; "
+                f"border-radius: 6px; padding: 6px 8px;"
+            )
+            cl.addWidget(lbl_res)
+
+            self.slots_grid.addWidget(card, idx // 2, idx % 2)
+
+    def _agregar_parte(self):
+        if len(self._slots) >= 20:
+            QMessageBox.information(self, "Límite alcanzado", "Se pueden agregar hasta 20 partes por combo.")
+            return
+        next_b = self.burritos[len(self._slots) % len(self.burritos)]
+        self._slots.append({"product_id": next_b["id"], "custom": None})
+        self._reconstruir_tarjetas_partes()
         self._actualizar_precio()
 
-    def _personalizar_parte(self, num: int) -> bool:
-        pid = self.combos_burrito[num].currentData()
+    def _quitar_parte(self, idx: int):
+        if len(self._slots) <= 2 or not (0 <= idx < len(self._slots)):
+            return
+        del self._slots[idx]
+        self._reconstruir_tarjetas_partes()
+        self._actualizar_precio()
+
+    def _on_burrito_cambiado(self, idx: int, cb: QComboBox):
+        if 0 <= idx < len(self._slots):
+            self._slots[idx]["product_id"] = cb.currentData()
+            self._slots[idx]["custom"] = None
+            self._reconstruir_tarjetas_partes()
+            self._actualizar_precio()
+
+    def _personalizar_parte(self, idx: int) -> bool:
+        if not (0 <= idx < len(self._slots)):
+            return False
+        slot = self._slots[idx]
+        pid = slot["product_id"]
         if pid is None:
             return False
+        total = len(self._slots)
         dlg = ProductCustomizerDialog(
             self,
             product_id=pid,
             is_combo=False,
             modo_parte_combo=True,
-            titulo_parte=f"BURRITO {num} DE 2",
-            estado_previo=self._partes[num],
+            titulo_parte=f"PARTE {idx + 1} DE {total}",
+            estado_previo=slot["custom"],
         )
         if dlg.exec():
-            self._partes[num] = dlg.result_data
-            self._actualizar_resumen_parte(num)
+            slot["custom"] = dlg.result_data
+            self._reconstruir_tarjetas_partes()
             self._actualizar_precio()
             return True
         return False
 
-    def _personalizar_ambos_en_secuencia(self):
-        if self._personalizar_parte(1):
-            self._personalizar_parte(2)
+    def _personalizar_todas_en_secuencia(self):
+        for idx in range(len(self._slots)):
+            if not self._personalizar_parte(idx):
+                break
 
-    def _descripcion_parte(self, num: int) -> str:
-        pid = self.combos_burrito[num].currentData()
-        b = self._burrito_por_id(pid)
-        datos = self._partes[num]
+    def _descripcion_parte(self, idx: int) -> str:
+        num = idx + 1
+        slot = self._slots[idx]
+        b = self._burrito_por_id(slot["product_id"])
+        datos = slot["custom"]
+        pref = f"B{num}"
         if not datos:
             prot = " (Carne)" if (b and b.get("tiene_opcion_proteina")) else ""
-            return f"B{num}: {b['nombre'] if b else ''}{prot}"
+            return f"{pref}: {b['nombre'] if b else ''}{prot}"
 
-        partes = [f"B{num}: {datos['nombre']}"]
+        partes = [f"{pref}: {datos['nombre']}"]
         if datos.get("opcion_proteina"):
             partes[0] += f" ({datos['opcion_proteina']})"
         if datos.get("excluded_ingredient_names"):
@@ -508,29 +595,10 @@ class ComboCustomizerDialog(QDialog):
             partes.append(f"Nota: {datos['nota_cocina']}")
         return " | ".join(partes)
 
-    def _actualizar_resumen_parte(self, num: int):
-        datos = self._partes[num]
-        if datos:
-            self.lbls_estado[num].setText("✓ Personalizado")
-            self.lbls_estado[num].setStyleSheet(
-                f"font-size: 10px; font-weight: 800; color: #FFFFFF; "
-                f"background: {COLOR_ORANGE}; padding: 2px 8px; border-radius: 8px;"
-            )
-            self.lbls_resumen[num].setText(self._descripcion_parte(num))
-        else:
-            self.lbls_estado[num].setText("Receta estándar")
-            self.lbls_estado[num].setStyleSheet(
-                f"font-size: 10px; font-weight: 800; color: {COLOR_BROWN_MUTED}; "
-                f"background: {COLOR_CREAM_LIGHT}; padding: 2px 8px; border-radius: 8px;"
-            )
-            self.lbls_resumen[num].setText(
-                f"{self._descripcion_parte(num)} — Con todos sus ingredientes."
-            )
-
     def _extras_de_partes(self):
         lista = []
-        for num in (1, 2):
-            datos = self._partes[num]
+        for slot in self._slots:
+            datos = slot["custom"]
             if datos and datos.get("extras"):
                 lista.extend(datos["extras"])
         return lista
@@ -551,17 +619,25 @@ class ComboCustomizerDialog(QDialog):
                 if nachos_std is not None and side["precio"] > nachos_std:
                     recargo_nachos = side["precio"] - nachos_std
 
+        key_precio = "precio_con_papas" if usa_papas else "precio_con_nachos"
+
         if self.combo_product is not None:
             base = (
                 self.combo_product["precio_con_papas"]
                 if usa_papas
                 else self.combo_product["precio_con_nachos"] + recargo_nachos
             )
+            # Si se agregan burritos/productos extra por encima de la cantidad incluida en el combo, sumar su precio
+            for idx in range(self._cantidad_incluida, len(self._slots)):
+                b = self._burrito_por_id(self._slots[idx]["product_id"])
+                if b:
+                    base += int(b.get(key_precio) or 0)
         else:
-            b1 = self._burrito_por_id(self.combos_burrito[1].currentData())
-            b2 = self._burrito_por_id(self.combos_burrito[2].currentData())
-            key = "precio_con_papas" if usa_papas else "precio_con_nachos"
-            base = (b1[key] if b1 else 0) + (b2[key] if b2 else 0) + recargo_nachos
+            base = recargo_nachos
+            for slot in self._slots:
+                b = self._burrito_por_id(slot["product_id"])
+                if b:
+                    base += int(b.get(key_precio) or 0)
 
         drink_id = self.drink_group.checkedId() if self.drink_group else -1
         if drink_id > 0 and drink_id in self.drinks:
@@ -578,20 +654,32 @@ class ComboCustomizerDialog(QDialog):
 
     def _actualizar_precio(self):
         unit = self._calcular_precio_unitario()
+        n = len(self._slots)
         if self._qty > 1:
             self.lbl_precio.setText(
-                f"Unitario combo: {format_money(unit)}   •   Subtotal ({self._qty}): {format_money(unit * self._qty)}"
+                f"Combo ({n} partes) — Unitario: {format_money(unit)}   •   Subtotal ({self._qty}): {format_money(unit * self._qty)}"
             )
         else:
-            self.lbl_precio.setText(f"Precio del combo: {format_money(unit)}")
+            self.lbl_precio.setText(f"Precio del combo ({n} partes): {format_money(unit)}")
 
     # ------------------------------------------------------------------
     def _accept(self):
-        b1 = self._burrito_por_id(self.combos_burrito[1].currentData())
-        b2 = self._burrito_por_id(self.combos_burrito[2].currentData())
-        if not b1 or not b2:
-            QMessageBox.warning(self, "Error", "Seleccioná los dos burritos del combo.")
+        if not self._slots:
+            QMessageBox.warning(self, "Error", "Agregá al menos un burrito o producto al combo.")
             return
+
+        nombres_partes = []
+        lineas_nota = []
+        for idx, slot in enumerate(self._slots):
+            b = self._burrito_por_id(slot["product_id"])
+            if b:
+                nombres_partes.append(b["nombre"])
+            lineas_nota.append(self._descripcion_parte(idx))
+
+        nota_extra = self.edit_nota.text().strip()
+        if nota_extra:
+            lineas_nota.append(f"Obs.: {nota_extra}")
+        nota_final = "\n".join(lineas_nota)
 
         qty = self._qty
         side_id = self.side_group.checkedId() if self.side_group else -1
@@ -609,18 +697,13 @@ class ComboCustomizerDialog(QDialog):
             for eid, cb in self.extra_checks.items() if cb.isChecked() and eid in self.extras
         ]
 
-        lineas_nota = [self._descripcion_parte(1), self._descripcion_parte(2)]
-        nota_extra = self.edit_nota.text().strip()
-        if nota_extra:
-            lineas_nota.append(f"Obs.: {nota_extra}")
-        nota_final = "\n".join(lineas_nota)
-
+        resumen_nom = " + ".join(nombres_partes)
         if self.combo_product is not None:
-            nombre_combo = f"{self.combo_product['nombre']} ({b1['nombre']} + {b2['nombre']})"
+            nombre_combo = f"{self.combo_product['nombre']} ({resumen_nom})"
             prod_id = self.combo_product["id"]
         else:
-            nombre_combo = f"COMBO X2 ({b1['nombre']} + {b2['nombre']})"
-            prod_id = b1["id"]
+            nombre_combo = f"COMBO X{len(self._slots)} ({resumen_nom})"
+            prod_id = self._slots[0]["product_id"]
 
         precio_unit = self._calcular_precio_unitario()
 

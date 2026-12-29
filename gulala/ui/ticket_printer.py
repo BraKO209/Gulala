@@ -223,8 +223,10 @@ def construir_html_ticket_cliente(
             detalles.append(f"Extra: {ex['nombre']}")
         if it.get("nota_cocina"):
             for linea_n in str(it["nota_cocina"]).splitlines():
-                if linea_n.strip():
-                    detalles.append(linea_n.strip() if linea_n.startswith(("B1:", "B2:")) else f"Nota: {linea_n.strip()}")
+                txt_n = linea_n.strip()
+                if txt_n:
+                    es_parte = len(txt_n) >= 3 and txt_n[0] in ("B", "P") and txt_n[1].isdigit()
+                    detalles.append(txt_n if es_parte else f"Nota: {txt_n}")
 
         for det in detalles:
             item_rows.append(
@@ -536,8 +538,10 @@ def construir_html_comanda_cocina(
                 f"★ EXTRA: {esc(ex['nombre'])}</div>"
             )
         if it.get("nota_cocina"):
-            nota_html = esc(it["nota_cocina"]).replace("\n", "<br>")
-            pref = "" if str(it["nota_cocina"]).startswith(("B1:", "B2:")) else "NOTA: "
+            nota_str = str(it["nota_cocina"]).strip()
+            nota_html = esc(nota_str).replace("\n", "<br>")
+            es_parte = len(nota_str) >= 3 and nota_str[0] in ("B", "P") and nota_str[1].isdigit()
+            pref = "" if es_parte else "NOTA: "
             mod_lines.append(
                 f"<div style='background:#FEF0D1; color:{COLOR_BROWN}; "
                 f"border:1px solid {COLOR_ORANGE}; font-size:8.5pt; font-weight:bold; "
