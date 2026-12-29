@@ -5,16 +5,16 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 
-from database.connection import get_connection
+from database.connection import get_connection, obtener_max_km_delivery
 from config import (
-    COLOR_BROWN, MAX_DELIVERY_KM,
+    COLOR_BROWN, COLOR_BROWN_MUTED,
     BTN_PRIMARY_QSS, BTN_SECONDARY_QSS, BTN_ICON_EDIT_QSS, BTN_ICON_DEL_QSS,
     format_money,
 )
 
 
 class DeliverySettingsWidget(QWidget):
-    """Gestión de tarifas de delivery por kilómetros (hasta 10 km)."""
+    """Gestión de tarifas de delivery por kilómetros (tramos ilimitados)."""
 
     tarifas_modificadas = pyqtSignal()
 
@@ -22,11 +22,19 @@ class DeliverySettingsWidget(QWidget):
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(14)
+        layout.setSpacing(12)
 
-        title = QLabel(f"Tarifas de delivery por km (máximo {MAX_DELIVERY_KM:g} km)")
-        title.setStyleSheet(f"font-size: 15px; font-weight: 800; color: {COLOR_BROWN};")
-        layout.addWidget(title)
+        self.lbl_title = QLabel("Tarifas de delivery por km")
+        self.lbl_title.setStyleSheet(f"font-size: 15px; font-weight: 800; color: {COLOR_BROWN};")
+        layout.addWidget(self.lbl_title)
+
+        lbl_info = QLabel(
+            "Podés agregar tantos tramos de kilómetros como necesites (incluso más allá de 10 km). "
+            "El límite máximo en Ventas se ajusta automáticamente al tramo más alto configurado."
+        )
+        lbl_info.setWordWrap(True)
+        lbl_info.setStyleSheet(f"font-size: 12px; color: {COLOR_BROWN_MUTED};")
+        layout.addWidget(lbl_info)
 
         self.table = QTableWidget()
         self.table.setColumnCount(4)
@@ -55,15 +63,23 @@ class DeliverySettingsWidget(QWidget):
     def _cargar_tramos(self):
         conn = get_connection()
         filas = conn.execute(
-            "SELECT id, km_desde, km_hasta, precio FROM delivery_zones ORDER BY km_desde"
+            "SELECT id, km_desde, km_hasta, precio FROM delivery_zones ORDER BY km_desde, km_hasta"
         ).fetchall()
         conn.close()
+
+        max_km = max((float(f["km_hasta"]) for f in filas), default=0.0)
+        if filas:
+            self.lbl_title.setText(
+                f"Tarifas de delivery por km — {len(filas)} tramos (cobertura actual hasta {max_km:g} km)"
+            )
+        else:
+            self.lbl_title.setText("Tarifas de delivery por km (sin tramos cargados)")
 
         self.table.clearContents()
         self.table.setRowCount(0)
         self.table.setRowCount(len(filas))
         for i, f in enumerate(filas):
-            for col, val in ((0, str(f["km_desde"])), (1, str(f["km_hasta"]))):
+            for col, val in ((0, f"{f['km_desde']:g}"), (1, f"{f['km_hasta']:g}")):
                 it = QTableWidgetItem(val)
                 it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.table.setItem(i, col, it)
@@ -127,13 +143,18 @@ class TrampoDialog(QDialog):
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self.spin_desde = QDoubleSpinBox()
-        self.spin_desde.setRange(0, MAX_DELIVERY_KM)
+        self.spin_desde.setRange(0.0, 200.0)
+        self.spin_desde.setSingleStep(0.5)
         self.spin_desde.setDecimals(1)
+
         self.spin_hasta = QDoubleSpinBox()
-        self.spin_hasta.setRange(0, MAX_DELIVERY_KM)
+        self.spin_hasta.setRange(0.1, 200.0)
+        self.spin_hasta.setSingleStep(0.5)
         self.spin_hasta.setDecimals(1)
+
         self.spin_precio = QDoubleSpinBox()
         self.spin_precio.setRange(0, 999999)
+        self.spin_precio.setSingleStep(500)
         self.spin_precio.setDecimals(0)
         self.spin_precio.setPrefix("$ ")
 
@@ -156,6 +177,15 @@ class TrampoDialog(QDialog):
 
         if tramo_id:
             self._cargar(tramo_id)
+        else:
+            # Sugerir automáticamente el siguiente tramo a continuación del último configurado
+            max_km = obtener_max_km_delivery(default=0.0)
+            if max_km > 0:
+                self.spin_desde.setValue(round(max_km + 0.1, 1))
+                self.spin_hasta.setValue(round(max_km + 1.0, 1))
+            else:
+                self.spin_desde.setValue(0.0)
+                self.spin_hasta.setValue(1.5)
 
     def _cargar(self, tramo_id):
         conn = get_connection()
@@ -169,14 +199,11 @@ class TrampoDialog(QDialog):
             self.spin_precio.setValue(r["precio"])
 
     def _guardar(self):
-        desde = self.spin_desde.value()
-        hasta = self.spin_hasta.value()
+        desde = round(self.spin_desde.value(), 1)
+        hasta = round(self.spin_hasta.value(), 1)
         precio = int(self.spin_precio.value())
         if desde >= hasta:
             QMessageBox.warning(self, "Error", "El 'Desde' debe ser menor que el 'Hasta'.")
-            return
-        if hasta > MAX_DELIVERY_KM:
-            QMessageBox.warning(self, "Error", f"El límite máximo es {MAX_DELIVERY_KM:g} km.")
             return
 
         conn = get_connection()

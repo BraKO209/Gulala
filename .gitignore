@@ -9,6 +9,7 @@ __pycache__/
 *.pyc
 gulala/backups/
 gulala/respaldos_pdf/
+gulala/turnos_guardados/
 gulala/respaldo_*.pdf
 *.db-wal
 *.db-shm
