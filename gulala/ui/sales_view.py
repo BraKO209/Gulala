@@ -7,8 +7,14 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
 
-from database.connection import get_connection
+from database.connection import (
+    get_connection,
+    obtener_turno_actual,
+    obtener_proximo_numero_comanda,
+    verificar_y_archivar_turnos_vencidos,
+)
 from ui.product_customizer_dialog import ProductCustomizerDialog
+from ui.combo_customizer_dialog import ComboCustomizerDialog
 from ui.manual_item_dialog import ManualItemDialog
 from ui.order_panel import OrderPanel
 from ui.ticket_printer import TicketPrinter
@@ -175,6 +181,7 @@ class SalesView(QWidget):
         if self._categoria_activa == "TODOS":
             rows = cur.execute("""
                 SELECT p.id, p.nombre, p.precio_con_papas, p.precio_con_nachos,
+                       IFNULL(p.es_combo_doble, 0) AS es_combo_doble,
                        c.nombre AS categoria
                 FROM products p
                 JOIN categories c ON p.category_id = c.id
@@ -184,6 +191,7 @@ class SalesView(QWidget):
         else:
             rows = cur.execute("""
                 SELECT p.id, p.nombre, p.precio_con_papas, p.precio_con_nachos,
+                       IFNULL(p.es_combo_doble, 0) AS es_combo_doble,
                        c.nombre AS categoria
                 FROM products p
                 JOIN categories c ON p.category_id = c.id
@@ -273,7 +281,15 @@ class SalesView(QWidget):
             cl.addStretch()
             cl.addWidget(price)
 
-            is_combo = (row["categoria"] or "").upper() == "COMBOS"
+            cat_up = (row["categoria"] or "").upper()
+            nom_up = (row["nombre"] or "").upper()
+            is_combo = (
+                bool(row["es_combo_doble"])
+                or "COMBO" in cat_up
+                or "PROMO" in cat_up
+                or "COMBO" in nom_up
+                or "PROMO" in nom_up
+            )
             card.mousePressEvent = (
                 lambda e, pid=row["id"], combo=is_combo: self._abrir_personalizador(pid, combo)
             )
@@ -283,9 +299,19 @@ class SalesView(QWidget):
 
     # ------------------------------------------------------------------
     def _abrir_personalizador(self, product_id, is_combo=False):
-        dlg = ProductCustomizerDialog(self, product_id=product_id, is_combo=is_combo)
+        if is_combo:
+            dlg = ComboCustomizerDialog(self, combo_product_id=product_id)
+            if dlg.exec():
+                self.order_panel.agregar_item(dlg.result_data)
+            return
+
+        dlg = ProductCustomizerDialog(self, product_id=product_id, is_combo=False)
         if dlg.exec():
             self.order_panel.agregar_item(dlg.result_data)
+        elif getattr(dlg, "solicito_combo_doble", False):
+            dlg_combo = ComboCustomizerDialog(self, combo_product_id=None, default_burrito_1_id=product_id)
+            if dlg_combo.exec():
+                self.order_panel.agregar_item(dlg_combo.result_data)
 
     def _agregar_manual(self):
         dlg = ManualItemDialog(self)
@@ -321,20 +347,35 @@ class SalesView(QWidget):
 
     # ------------------------------------------------------------------
     def _guardar_pedido(self, pedido):
+        verificar_y_archivar_turnos_vencidos()
+        turno = obtener_turno_actual()
+        numero = obtener_proximo_numero_comanda()
+
         conn = get_connection()
         cur = conn.cursor()
 
         hoy = date.today().isoformat()
-        cur.execute("SELECT IFNULL(MAX(numero), 0) FROM orders WHERE fecha=?", (hoy,))
-        numero = cur.fetchone()[0] + 1
+        llamador = (pedido.get("llamador") or "").strip()
+        mp = pedido.get("medio_pago") or "Efectivo"
+        tot = int(pedido.get("total") or 0)
+        if mp == "Efectivo/Transferencia":
+            monto_ef = int(pedido.get("monto_efectivo") or 0)
+            monto_tr = int(pedido.get("monto_transferencia") or 0)
+        elif mp == "Efectivo":
+            monto_ef, monto_tr = tot, 0
+        elif mp == "Transferencia":
+            monto_ef, monto_tr = 0, tot
+        else:
+            monto_ef, monto_tr = 0, 0
 
         cur.execute(
             """
             INSERT INTO orders
                 (numero, fecha, creado_en, customer_id, customer_name,
                  subtotal, descuento, km_delivery, costo_delivery, observaciones,
-                 medio_pago, total, estado)
-            VALUES (?,?,datetime('now','localtime'),?,?,?,?,?,?,?,?,?,'pagada')
+                 medio_pago, monto_efectivo, monto_transferencia,
+                 total, estado, llamador, turno_nombre, turno_horario, shift_key)
+            VALUES (?,?,datetime('now','localtime'),?,?,?,?,?,?,?,?,?,?,?,'pagada',?,?,?,?)
             """,
             (
                 numero, hoy,
@@ -345,12 +386,24 @@ class SalesView(QWidget):
                 pedido["km_delivery"],
                 pedido["costo_delivery"],
                 pedido["observaciones"],
-                pedido["medio_pago"],
-                pedido["total"],
+                mp,
+                monto_ef,
+                monto_tr,
+                tot,
+                llamador,
+                turno["nombre"],
+                turno["horario"],
+                turno["shift_key"],
             ),
         )
         order_id = cur.lastrowid
         pedido["numero"] = numero
+        pedido["llamador"] = llamador
+        pedido["monto_efectivo"] = monto_ef
+        pedido["monto_transferencia"] = monto_tr
+        pedido["turno_nombre"] = turno["nombre"]
+        pedido["turno_horario"] = turno["horario"]
+        pedido["shift_key"] = turno["shift_key"]
 
         for it in pedido["items"]:
             cur.execute(
@@ -416,11 +469,16 @@ class SalesView(QWidget):
         )
 
         if pedido["customer_id"]:
-            puntos_venta = sum(it["qty"] * 10 for it in pedido["items"])
-            cur.execute(
-                "UPDATE customers SET puntos_acumulados = puntos_acumulados + ? WHERE id=?",
-                (puntos_venta, pedido["customer_id"]),
-            )
+            c_row = cur.execute(
+                "SELECT dni FROM customers WHERE id=?", (pedido["customer_id"],)
+            ).fetchone()
+            tiene_dni = bool(c_row and (c_row["dni"] or "").strip())
+            if tiene_dni:
+                puntos_venta = sum(it["qty"] * 10 for it in pedido["items"])
+                cur.execute(
+                    "UPDATE customers SET puntos_acumulados = puntos_acumulados + ? WHERE id=?",
+                    (puntos_venta, pedido["customer_id"]),
+                )
 
         conn.commit()
         conn.close()

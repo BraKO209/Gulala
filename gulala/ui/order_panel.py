@@ -7,9 +7,13 @@ from PyQt6.QtWidgets import (
     QComboBox, QMessageBox,
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QByteArray
-from PyQt6.QtGui import QKeySequence, QPixmap
+from PyQt6.QtGui import QKeySequence, QPixmap, QIntValidator
 
-from database.connection import get_connection
+from database.connection import (
+    get_connection,
+    obtener_proximo_numero_comanda,
+    obtener_max_km_delivery,
+)
 from ui.customer_select_dialog import CustomerSelectDialog
 from config import (
     LOGO_PATH, MAX_DELIVERY_KM,
@@ -49,6 +53,7 @@ class OrderPanel(QWidget):
         self.costo_delivery = 0
         self.medio_pago = "Efectivo"
         self._bloqueo_cobro = False
+        self._editando_split = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -199,6 +204,33 @@ class OrderPanel(QWidget):
         btn_quitar.clicked.connect(self._quitar_item)
         layout.addWidget(btn_quitar)
 
+        # ---------- Llamador y Delivery compactos ----------
+        llam_frame = QFrame()
+        llam_frame.setStyleSheet(
+            f"QFrame {{ background: #FFFFFF; border: 1.5px solid {COLOR_BORDER}; border-radius: 8px; }}"
+        )
+        llam_lay = QHBoxLayout(llam_frame)
+        llam_lay.setContentsMargins(10, 5, 10, 5)
+        llam_lay.setSpacing(6)
+
+        lbl_llam = QLabel("🔔 Llamador:")
+        lbl_llam.setStyleSheet(f"font-size: 12px; font-weight: 800; color: {COLOR_BROWN}; border: none;")
+
+        self.edit_llamador = QLineEdit()
+        self.edit_llamador.setPlaceholderText("N°")
+        self.edit_llamador.setFixedWidth(68)
+        self.edit_llamador.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.edit_llamador.setValidator(QIntValidator(1, 9999, self))
+        self.edit_llamador.setToolTip("Número de llamador / avisador entregado al cliente")
+
+        self.edit_observaciones = QLineEdit()
+        self.edit_observaciones.setPlaceholderText("Obs. de la comanda (opcional)")
+
+        llam_lay.addWidget(lbl_llam)
+        llam_lay.addWidget(self.edit_llamador)
+        llam_lay.addWidget(self.edit_observaciones, stretch=1)
+        layout.addWidget(llam_frame)
+
         # ---------- Delivery compacto ----------
         del_frame = QFrame()
         del_frame.setStyleSheet(
@@ -244,11 +276,56 @@ class OrderPanel(QWidget):
         lbl_pago = QLabel("Pago:")
         lbl_pago.setStyleSheet(f"font-size: 12px; font-weight: 800; color: {COLOR_BROWN};")
         self.combo_pago = QComboBox()
-        self.combo_pago.addItems(["Efectivo", "Tarjeta", "Transferencia"])
+        self.combo_pago.addItems(["Efectivo", "Tarjeta", "Transferencia", "Efectivo/Transferencia"])
         self.combo_pago.currentTextChanged.connect(self._set_medio_pago)
         pago_row.addWidget(lbl_pago)
         pago_row.addWidget(self.combo_pago, stretch=1)
         layout.addLayout(pago_row)
+
+        # ---------- Desglose pago mixto (Efectivo / Transferencia) ----------
+        self.split_frame = QFrame()
+        self.split_frame.setStyleSheet(f"""
+            QFrame {{
+                background: #FFFFFF;
+                border: 1.5px solid {COLOR_ORANGE};
+                border-radius: 8px;
+            }}
+            QLabel {{ border: none; background: transparent; }}
+        """)
+        sp_lay = QVBoxLayout(self.split_frame)
+        sp_lay.setContentsMargins(9, 6, 9, 6)
+        sp_lay.setSpacing(5)
+
+        sp_inputs = QHBoxLayout()
+        sp_inputs.setSpacing(6)
+
+        lbl_ef = QLabel("Ef. $:")
+        lbl_ef.setStyleSheet(f"font-size: 11.5px; font-weight: 800; color: {COLOR_BROWN};")
+        self.edit_monto_efectivo = QLineEdit()
+        self.edit_monto_efectivo.setPlaceholderText("0")
+        self.edit_monto_efectivo.setValidator(QIntValidator(0, 99999999, self))
+        self.edit_monto_efectivo.textEdited.connect(self._on_edit_efectivo)
+
+        lbl_tr = QLabel("Transf. $:")
+        lbl_tr.setStyleSheet(f"font-size: 11.5px; font-weight: 800; color: {COLOR_BROWN};")
+        self.edit_monto_transferencia = QLineEdit()
+        self.edit_monto_transferencia.setPlaceholderText("0")
+        self.edit_monto_transferencia.setValidator(QIntValidator(0, 99999999, self))
+        self.edit_monto_transferencia.textEdited.connect(self._on_edit_transferencia)
+
+        sp_inputs.addWidget(lbl_ef)
+        sp_inputs.addWidget(self.edit_monto_efectivo, stretch=1)
+        sp_inputs.addWidget(lbl_tr)
+        sp_inputs.addWidget(self.edit_monto_transferencia, stretch=1)
+        sp_lay.addLayout(sp_inputs)
+
+        self.lbl_split_estado = QLabel("Ingresá cuánto abona en efectivo y cuánto por transferencia")
+        self.lbl_split_estado.setStyleSheet(f"font-size: 10.5px; font-weight: 700; color: {COLOR_BROWN_MUTED};")
+        self.lbl_split_estado.setWordWrap(True)
+        sp_lay.addWidget(self.lbl_split_estado)
+
+        self.split_frame.setVisible(False)
+        layout.addWidget(self.split_frame)
 
         # ---------- Totales ----------
         frame_totales = QFrame()
@@ -346,13 +423,8 @@ class OrderPanel(QWidget):
         return h
 
     def _actualizar_numero_ticket(self):
-        conn = get_connection()
-        hoy = date.today().isoformat()
-        r = conn.execute(
-            "SELECT IFNULL(MAX(numero), 0) + 1 FROM orders WHERE fecha=?", (hoy,)
-        ).fetchone()
-        conn.close()
-        self.lbl_ticket_num.setText(f"#{r[0]:04d}")
+        num = obtener_proximo_numero_comanda()
+        self.lbl_ticket_num.setText(f"#{num:04d}")
 
     def refrescar_datos(self):
         """
@@ -368,15 +440,14 @@ class OrderPanel(QWidget):
         if self.customer_id is not None:
             conn = get_connection()
             c = conn.execute(
-                "SELECT id, nombre, puntos_acumulados FROM customers WHERE id=?",
+                "SELECT id, nombre, dni, puntos_acumulados FROM customers WHERE id=?",
                 (self.customer_id,),
             ).fetchone()
             conn.close()
             if c:
                 self.customer_name = c["nombre"]
-                self.btn_cliente.setText(
-                    f"👤  {c['nombre']}  ({c['puntos_acumulados'] or 0} pts)"
-                )
+                suf = f"({c['puntos_acumulados'] or 0} pts)" if (c["dni"] or "").strip() else "(sin DNI)"
+                self.btn_cliente.setText(f"👤  {c['nombre']}  {suf}")
                 self.btn_quitar_cliente.setVisible(True)
             else:
                 self._limpiar_cliente()
@@ -426,6 +497,8 @@ class OrderPanel(QWidget):
         self.lbl_subtotal.itemAt(2).widget().setText(format_money(subtotal))
         self.lbl_delivery_row.itemAt(2).widget().setText(format_money(self.costo_delivery))
         self.lbl_total.itemAt(2).widget().setText(format_money(total))
+        if self.medio_pago == "Efectivo/Transferencia":
+            self._recalcular_split_por_total(total)
 
     # ------------------------------------------------------------------
     def _quitar_item(self):
@@ -447,16 +520,15 @@ class OrderPanel(QWidget):
         if dlg.exec():
             conn = get_connection()
             c = conn.execute(
-                "SELECT id, nombre, puntos_acumulados FROM customers WHERE id=?",
+                "SELECT id, nombre, dni, puntos_acumulados FROM customers WHERE id=?",
                 (dlg.selected_id,),
             ).fetchone()
             conn.close()
             if c:
                 self.customer_id = c["id"]
                 self.customer_name = c["nombre"]
-                self.btn_cliente.setText(
-                    f"👤  {c['nombre']}  ({c['puntos_acumulados'] or 0} pts)"
-                )
+                suf = f"({c['puntos_acumulados'] or 0} pts)" if (c["dni"] or "").strip() else "(sin DNI)"
+                self.btn_cliente.setText(f"👤  {c['nombre']}  {suf}")
                 self.btn_quitar_cliente.setVisible(True)
 
     def _calcular_delivery(self):
@@ -479,9 +551,10 @@ class OrderPanel(QWidget):
             self._actualizar_totales(self._subtotal_actual())
             return
 
-        if km > MAX_DELIVERY_KM:
+        max_km = obtener_max_km_delivery(MAX_DELIVERY_KM)
+        if km > max_km:
             self.lbl_advertencia_km.setText(
-                f"Máximo {MAX_DELIVERY_KM:g} km. No se efectúan deliveries."
+                f"Máximo {max_km:g} km según tus tramos. No se efectúan deliveries."
             )
             self.lbl_advertencia_km.setVisible(True)
             self.km = km
@@ -503,6 +576,11 @@ class OrderPanel(QWidget):
             "SELECT precio FROM delivery_zones WHERE km_desde <= ? AND km_hasta >= ? ORDER BY km_desde LIMIT 1",
             (km, km),
         ).fetchone()
+        if not zona:
+            zona = conn.execute(
+                "SELECT precio FROM delivery_zones WHERE km_hasta >= ? ORDER BY km_hasta ASC LIMIT 1",
+                (km,),
+            ).fetchone()
         conn.close()
 
         if zona:
@@ -517,8 +595,92 @@ class OrderPanel(QWidget):
     def _subtotal_actual(self):
         return sum(it["line_total"] for it in self.items)
 
+    def _total_actual(self):
+        return self._subtotal_actual() + self.costo_delivery
+
+    def _leer_entero(self, line_edit: QLineEdit) -> int:
+        txt = line_edit.text().strip()
+        try:
+            return max(0, int(txt)) if txt else 0
+        except ValueError:
+            return 0
+
     def _set_medio_pago(self, texto):
         self.medio_pago = texto
+        es_mixto = texto == "Efectivo/Transferencia"
+        self.split_frame.setVisible(es_mixto)
+        if es_mixto:
+            self._recalcular_split_por_total(self._total_actual())
+
+    def _recalcular_split_por_total(self, total: int):
+        if self._editando_split:
+            return
+        self._editando_split = True
+        try:
+            ef = self._leer_entero(self.edit_monto_efectivo)
+            tr = self._leer_entero(self.edit_monto_transferencia)
+            if total <= 0:
+                self.edit_monto_efectivo.clear()
+                self.edit_monto_transferencia.clear()
+            elif ef == 0 and tr == 0:
+                # Sugerencia inicial 50/50 fácil de editar
+                mitad = total // 2
+                self.edit_monto_efectivo.setText(str(mitad))
+                self.edit_monto_transferencia.setText(str(total - mitad))
+            elif ef <= total:
+                self.edit_monto_transferencia.setText(str(total - ef))
+            else:
+                self.edit_monto_efectivo.setText(str(total))
+                self.edit_monto_transferencia.setText("0")
+        finally:
+            self._editando_split = False
+        self._actualizar_estado_split()
+
+    def _on_edit_efectivo(self, _txt):
+        if self._editando_split:
+            return
+        self._editando_split = True
+        try:
+            total = self._total_actual()
+            ef = self._leer_entero(self.edit_monto_efectivo)
+            restante = max(0, total - ef)
+            self.edit_monto_transferencia.setText(str(restante))
+        finally:
+            self._editando_split = False
+        self._actualizar_estado_split()
+
+    def _on_edit_transferencia(self, _txt):
+        if self._editando_split:
+            return
+        self._editando_split = True
+        try:
+            total = self._total_actual()
+            tr = self._leer_entero(self.edit_monto_transferencia)
+            restante = max(0, total - tr)
+            self.edit_monto_efectivo.setText(str(restante))
+        finally:
+            self._editando_split = False
+        self._actualizar_estado_split()
+
+    def _actualizar_estado_split(self):
+        total = self._total_actual()
+        ef = self._leer_entero(self.edit_monto_efectivo)
+        tr = self._leer_entero(self.edit_monto_transferencia)
+        suma = ef + tr
+        if total == 0:
+            self.lbl_split_estado.setText("Agregá ítems para dividir el pago.")
+            self.lbl_split_estado.setStyleSheet(f"font-size: 10.5px; font-weight: 700; color: {COLOR_BROWN_MUTED};")
+        elif suma == total:
+            self.lbl_split_estado.setText(
+                f"✓ Cubierto: Ef. {format_money(ef)} + Transf. {format_money(tr)}"
+            )
+            self.lbl_split_estado.setStyleSheet(f"font-size: 10.5px; font-weight: 800; color: {COLOR_ORANGE};")
+        elif suma < total:
+            self.lbl_split_estado.setText(f"Faltan asignar {format_money(total - suma)} del total.")
+            self.lbl_split_estado.setStyleSheet(f"font-size: 10.5px; font-weight: 800; color: {COLOR_PELIGRO};")
+        else:
+            self.lbl_split_estado.setText(f"Excede el total por {format_money(suma - total)}.")
+            self.lbl_split_estado.setStyleSheet(f"font-size: 10.5px; font-weight: 800; color: {COLOR_PELIGRO};")
 
     # ------------------------------------------------------------------
     def _cobrar(self):
@@ -527,12 +689,41 @@ class OrderPanel(QWidget):
         if not self.items:
             QMessageBox.warning(self, "Error", "Agregá al menos un ítem antes de cobrar.")
             return
-        if self.km > MAX_DELIVERY_KM:
+        max_km = obtener_max_km_delivery(MAX_DELIVERY_KM)
+        if self.km > max_km:
             QMessageBox.warning(
                 self, "Error",
-                f"El delivery supera los {MAX_DELIVERY_KM:g} km permitidos. Corregí los kilómetros antes de cobrar.",
+                f"El delivery supera los {max_km:g} km configurados. Corregí los kilómetros antes de cobrar.",
             )
             return
+
+        total = self._total_actual()
+        if self.medio_pago == "Efectivo/Transferencia":
+            monto_ef = self._leer_entero(self.edit_monto_efectivo)
+            monto_tr = self._leer_entero(self.edit_monto_transferencia)
+            if monto_ef + monto_tr != total:
+                QMessageBox.warning(
+                    self,
+                    "Pago mixto incompleto",
+                    f"La suma de Efectivo ({format_money(monto_ef)}) + Transferencia ({format_money(monto_tr)}) "
+                    f"es {format_money(monto_ef + monto_tr)}, pero el total del pedido es {format_money(total)}.\n\n"
+                    "Ajustá los montos para que coincidan exactamente con el total.",
+                )
+                return
+            if monto_ef <= 0 or monto_tr <= 0:
+                QMessageBox.warning(
+                    self,
+                    "Pago mixto",
+                    "Para usar «Efectivo/Transferencia» ambos montos deben ser mayores a $0.\n"
+                    "Si abona todo con un solo medio, seleccionalo directamente en Pago.",
+                )
+                return
+        elif self.medio_pago == "Efectivo":
+            monto_ef, monto_tr = total, 0
+        elif self.medio_pago == "Transferencia":
+            monto_ef, monto_tr = 0, total
+        else:
+            monto_ef, monto_tr = 0, 0
 
         self._bloqueo_cobro = True
         self.btn_cobrar.setEnabled(False)
@@ -544,9 +735,12 @@ class OrderPanel(QWidget):
             "descuento": 0,
             "km_delivery": self.km,
             "costo_delivery": self.costo_delivery,
-            "observaciones": "",
+            "llamador": self.edit_llamador.text().strip(),
+            "observaciones": self.edit_observaciones.text().strip(),
             "medio_pago": self.medio_pago,
-            "total": self._subtotal_actual() + self.costo_delivery,
+            "monto_efectivo": monto_ef,
+            "monto_transferencia": monto_tr,
+            "total": total,
             "items": list(self.items),
         }
         self.cobrar_solicitado.emit(pedido)
@@ -561,6 +755,11 @@ class OrderPanel(QWidget):
         self.km = 0.0
         self.costo_delivery = 0
         self.edit_km.clear()
+        self.edit_llamador.clear()
+        self.edit_observaciones.clear()
+        self.edit_monto_efectivo.clear()
+        self.edit_monto_transferencia.clear()
+        self.split_frame.setVisible(False)
         self.medio_pago = "Efectivo"
         self.combo_pago.setCurrentIndex(0)
         self.lbl_costo_delivery.setText("$0")

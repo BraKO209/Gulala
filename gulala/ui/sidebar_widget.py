@@ -88,6 +88,7 @@ class SidebarWidget(QWidget):
 
         self._botones_nav = {}
         self._crear_boton(layout, "ventas", "ventas", "🌯", "VENTAS")
+        self._crear_boton(layout, "dashboard", "mas_burritos", "📊", "VENTAS DEL TURNO")
         self._crear_boton(layout, "clientes", "clientes", "👥", "CLIENTES")
         self._crear_boton(layout, "productos", "productos", "📦", "PRODUCTOS")
         self._crear_boton(layout, "historial", "historial", "🕘", "HISTORIAL")

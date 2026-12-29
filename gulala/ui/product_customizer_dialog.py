@@ -51,11 +51,23 @@ QRadioButton::indicator:checked {{ background: {COLOR_ORANGE}; border: 4px solid
 class ProductCustomizerDialog(QDialog):
     """Modal de personalización de un producto con la paleta de marca GULALA."""
 
-    def __init__(self, parent=None, product_id=None, is_combo=False):
+    def __init__(
+        self,
+        parent=None,
+        product_id=None,
+        is_combo=False,
+        modo_parte_combo=False,
+        titulo_parte="",
+        estado_previo=None,
+    ):
         super().__init__(parent)
         self.product_id = product_id
         self.is_combo = is_combo
-        self.setWindowTitle("Opciones y Complementos")
+        self.modo_parte_combo = modo_parte_combo
+        self.titulo_parte = titulo_parte
+        self.estado_previo = estado_previo or {}
+        self.solicito_combo_doble = False
+        self.setWindowTitle(titulo_parte or "Opciones y Complementos")
         self.setModal(True)
 
         screen = QGuiApplication.primaryScreen()
@@ -98,11 +110,19 @@ class ProductCustomizerDialog(QDialog):
         hl.setContentsMargins(16, 12, 10, 12)
         col = QVBoxLayout()
         col.setSpacing(1)
-        lbl_nombre = QLabel(self.product["nombre"])
-        lbl_nombre.setStyleSheet(
-            f"color: {COLOR_YELLOW}; font-size: 21px; font-weight: 900; background: transparent; border: none;"
+        lbl_nombre = QLabel(
+            f"{self.titulo_parte} — {self.product['nombre']}"
+            if self.modo_parte_combo and self.titulo_parte
+            else self.product["nombre"]
         )
-        lbl_sub = QLabel("Opciones y Complementos")
+        lbl_nombre.setStyleSheet(
+            f"color: {COLOR_YELLOW}; font-size: 20px; font-weight: 900; background: transparent; border: none;"
+        )
+        lbl_sub = QLabel(
+            "Personalizá proteína, ingredientes, extras y nota para esta parte del combo"
+            if self.modo_parte_combo
+            else "Opciones y Complementos"
+        )
         lbl_sub.setStyleSheet(
             f"color: {COLOR_CREAM}; font-size: 12px; font-weight: 600; background: transparent; border: none;"
         )
@@ -150,26 +170,31 @@ class ProductCustomizerDialog(QDialog):
         sec_ing = self._seccion(inner_lay, "INGREDIENTES")
 
         self.proteina_group = None
-        if self.product["tiene_opcion_proteina"] and not self.is_combo:
+        if self.product["tiene_opcion_proteina"] and (not self.is_combo or self.modo_parte_combo):
             self.proteina_group = QButtonGroup(self)
             grid_prot = QGridLayout()
             grid_prot.setHorizontalSpacing(10)
             grid_prot.setVerticalSpacing(8)
+            prot_prev = (self.estado_previo.get("opcion_proteina") or "").strip().upper()
             for i, txt in enumerate(["CARNE", "POLLO", "MIXTO", "VEGETARIANO"]):
                 rb = QRadioButton(txt)
                 self.proteina_group.addButton(rb)
                 grid_prot.addWidget(rb, 0, i)
-            self.proteina_group.buttons()[0].setChecked(True)
+                if prot_prev and txt == prot_prev:
+                    rb.setChecked(True)
+            if not self.proteina_group.checkedButton() and self.proteina_group.buttons():
+                self.proteina_group.buttons()[0].setChecked(True)
             sec_ing.addLayout(grid_prot)
 
         self.ing_checks = {}
+        excl_prev = set(self.estado_previo.get("excluded_ingredient_ids") or [])
         if self.ingredientes_receta:
             grid = QGridLayout()
             grid.setHorizontalSpacing(10)
             grid.setVerticalSpacing(8)
             for i, ing in enumerate(self.ingredientes_receta):
                 cb = QCheckBox(ing["nombre"].upper())
-                cb.setChecked(True)
+                cb.setChecked(ing["id"] not in excl_prev)
                 self.ing_checks[ing["id"]] = cb
                 grid.addWidget(cb, i // 3, i % 3)
             sec_ing.addLayout(grid)
@@ -180,7 +205,7 @@ class ProductCustomizerDialog(QDialog):
 
         # ----- ACOMPAÑAMIENTO -----
         self.side_group = None
-        if self.sides:
+        if self.sides and not self.modo_parte_combo:
             sec_side = self._seccion(inner_lay, "ACOMPAÑAMIENTO")
             self.side_group = QButtonGroup(self)
             grid_side = QGridLayout()
@@ -198,6 +223,7 @@ class ProductCustomizerDialog(QDialog):
 
         # ----- EXTRAS -----
         self.extra_checks = {}
+        ext_prev = {e["id"] for e in (self.estado_previo.get("extras") or []) if isinstance(e, dict) and "id" in e}
         if self.extras:
             sec_extra = self._seccion(inner_lay, "EXTRAS")
             grid_extra = QGridLayout()
@@ -206,13 +232,15 @@ class ProductCustomizerDialog(QDialog):
             for i, (eid, e) in enumerate(self.extras.items()):
                 txt = f"{e['nombre'].upper()} (+{format_money(e['precio'])})"
                 cb = QCheckBox(txt)
+                if eid in ext_prev:
+                    cb.setChecked(True)
                 self.extra_checks[eid] = cb
                 grid_extra.addWidget(cb, i // 2, i % 2)
             sec_extra.addLayout(grid_extra)
 
         # ----- BEBIDAS -----
         self.drink_group = QButtonGroup(self)
-        if self.drinks:
+        if self.drinks and not self.modo_parte_combo:
             sec_beb = self._seccion(inner_lay, "BEBIDAS")
             rb_sin = QRadioButton("SIN BEBIDA")
             rb_sin.setChecked(True)
@@ -297,14 +325,41 @@ class ProductCustomizerDialog(QDialog):
 
         self.edit_nota = QLineEdit()
         self.edit_nota.setPlaceholderText("Nota de cocina para este ítem...")
+        if self.estado_previo.get("nota_cocina"):
+            self.edit_nota.setText(self.estado_previo["nota_cocina"])
 
-        linea.addWidget(lbl_qty)
-        linea.addWidget(btn_menos)
-        linea.addWidget(self.lbl_qty_valor)
-        linea.addWidget(btn_mas)
-        linea.addSpacing(10)
+        if not self.modo_parte_combo:
+            linea.addWidget(lbl_qty)
+            linea.addWidget(btn_menos)
+            linea.addWidget(self.lbl_qty_valor)
+            linea.addWidget(btn_mas)
+            linea.addSpacing(10)
+        else:
+            lbl_qty.hide()
+            btn_menos.hide()
+            self.lbl_qty_valor.hide()
+            btn_mas.hide()
         linea.addWidget(self.edit_nota, stretch=1)
         root.addLayout(linea)
+
+        # Opción directa para armar un combo/promo de 2 burritos desde la ventana
+        if not self.modo_parte_combo:
+            btn_combo_2 = QPushButton("🌯🌯  Armar como Combo / Promo (elegir y personalizar 2 burritos)")
+            btn_combo_2.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_combo_2.setStyleSheet(f"""
+                QPushButton {{
+                    background: {COLOR_YELLOW_SOFT};
+                    color: {COLOR_BROWN};
+                    border: 1.5px solid {COLOR_YELLOW};
+                    border-radius: 8px;
+                    padding: 7px 12px;
+                    font-size: 12px;
+                    font-weight: 800;
+                }}
+                QPushButton:hover {{ background: {COLOR_YELLOW}; border-color: {COLOR_ORANGE}; }}
+            """)
+            btn_combo_2.clicked.connect(self._abrir_como_combo_doble)
+            root.addWidget(btn_combo_2)
 
         # ---------- Botones CANCELAR / CONFIRMAR ----------
         pie = QHBoxLayout()
@@ -325,7 +380,7 @@ class ProductCustomizerDialog(QDialog):
         """)
         btn_cancel.clicked.connect(self.reject)
 
-        btn_ok = QPushButton("CONFIRMAR")
+        btn_ok = QPushButton("GUARDAR ESTA PARTE" if self.modo_parte_combo else "CONFIRMAR")
         btn_ok.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_ok.setFixedHeight(44)
         btn_ok.setStyleSheet(f"""
@@ -451,7 +506,23 @@ class ProductCustomizerDialog(QDialog):
                 base += self.extras[eid]["precio"]
         return base
 
+    def _abrir_como_combo_doble(self):
+        self.solicito_combo_doble = True
+        self.reject()
+
     def _actualizar_precio(self):
+        if self.modo_parte_combo:
+            extras_tot = sum(
+                self.extras[eid]["precio"]
+                for eid, cb in self.extra_checks.items()
+                if cb.isChecked() and eid in self.extras
+            )
+            if extras_tot > 0:
+                self.lbl_precio.setText(f"Incluido en el combo  •  Extras de este burrito: +{format_money(extras_tot)}")
+            else:
+                self.lbl_precio.setText("Incluido en el combo (sin extras adicionales)")
+            return
+
         unit = self._calcular_precio_unitario()
         if self._qty > 1:
             self.lbl_precio.setText(

@@ -6,7 +6,11 @@ from config import (
     COLOR_BORDER_STRONG, COLOR_ORANGE, COLOR_YELLOW, COLOR_YELLOW_SOFT,
     COLOR_BROWN, COLOR_BROWN_MUTED,
 )
-from database.connection import get_db_fingerprint
+from database.connection import (
+    get_db_fingerprint,
+    obtener_turno_actual,
+    verificar_y_archivar_turnos_vencidos,
+)
 from ui.sidebar_widget import SidebarWidget
 from ui.header_widget import HeaderWidget
 from ui.sales_view import SalesView
@@ -14,6 +18,7 @@ from ui.products_view import ProductsView
 from ui.customers_view import CustomersView
 from ui.settings_view import SettingsView
 from ui.sales_history_view import SalesHistoryView
+from ui.sales_dashboard_view import SalesDashboardView
 
 
 class MainWindow(QMainWindow):
@@ -49,6 +54,7 @@ class MainWindow(QMainWindow):
 
         # ---------- Vistas ----------
         self.sales_view = SalesView()
+        self.dashboard_view = SalesDashboardView()
         self.products_view = ProductsView()
         self.customers_view = CustomersView()
         self.history_view = SalesHistoryView()
@@ -56,6 +62,7 @@ class MainWindow(QMainWindow):
 
         self.views = {
             "ventas": self.sales_view,
+            "dashboard": self.dashboard_view,
             "productos": self.products_view,
             "clientes": self.customers_view,
             "historial": self.history_view,
@@ -71,10 +78,15 @@ class MainWindow(QMainWindow):
         self.sidebar.nav_clicked.connect(self._on_nav)
         self.stack.setCurrentWidget(self.sales_view)
 
-        # ---------- Vigía automático de cambios externos en BD ----------
+        # ---------- Vigía automático de cambios externos en BD y cambio de turno ----------
+        try:
+            verificar_y_archivar_turnos_vencidos()
+        except Exception:
+            pass
+        self._ultimo_shift_key = obtener_turno_actual()["shift_key"]
         self._last_fingerprint = self._obtener_fingerprint_seguro()
         self._sync_timer = QTimer(self)
-        self._sync_timer.setInterval(3000)  # cada 3s revisa si cambió algo en SQLite
+        self._sync_timer.setInterval(3000)  # cada 3s revisa cambios en SQLite y cambio de turno
         self._sync_timer.timeout.connect(self._verificar_cambios_externos)
         self._sync_timer.start()
 
@@ -94,12 +106,16 @@ class MainWindow(QMainWindow):
         self.settings_view.tab_delivery.tarifas_modificadas.connect(
             self.sales_view.order_panel.refrescar_datos
         )
+        self.settings_view.tab_shifts.turnos_modificados.connect(self._on_datos_restaurados)
         self.settings_view.tab_data.datos_restaurados.connect(self._on_datos_restaurados)
+        self.history_view.historial_modificado.connect(self._on_datos_restaurados)
+        self.dashboard_view.turno_cerrado.connect(self._on_datos_restaurados)
 
     def _on_venta_realizada(self):
         self.header.actualizar_resumen()
         self.customers_view.recargar()
         self.history_view.recargar()
+        self.dashboard_view.recargar()
         self._last_fingerprint = self._obtener_fingerprint_seguro()
 
     def _on_clientes_modificados(self):
@@ -128,8 +144,18 @@ class MainWindow(QMainWindow):
             return None
 
     def _verificar_cambios_externos(self):
+        cambio_turno = False
+        try:
+            archivados = verificar_y_archivar_turnos_vencidos()
+            actual_key = obtener_turno_actual()["shift_key"]
+            if archivados or actual_key != self._ultimo_shift_key:
+                self._ultimo_shift_key = actual_key
+                cambio_turno = True
+        except Exception:
+            pass
+
         fp = self._obtener_fingerprint_seguro()
-        if fp is not None and fp != self._last_fingerprint:
+        if cambio_turno or (fp is not None and fp != self._last_fingerprint):
             self._last_fingerprint = fp
             self.recargar_todo()
 
@@ -138,6 +164,7 @@ class MainWindow(QMainWindow):
         self.header.actualizar_logo()
         self.header.actualizar_resumen()
         self.sales_view.recargar_todo()
+        self.dashboard_view.recargar()
         self.customers_view.recargar()
         self.products_view.recargar()
         self.history_view.recargar()
@@ -272,6 +299,8 @@ class MainWindow(QMainWindow):
         if name == "ventas":
             self.sales_view.recargar_todo()
             self.header.actualizar_logo()
+        elif name == "dashboard":
+            self.dashboard_view.recargar()
         elif name == "clientes":
             self.customers_view.recargar()
         elif name == "productos":

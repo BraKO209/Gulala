@@ -79,6 +79,11 @@ class ProductDialog(QDialog):
         self.check_activo.setChecked(True)
         self.check_proteina = QCheckBox("Tiene opción de proteína (carne / pollo / mixto / vegetariano)")
         self.check_proteina.setChecked(True)
+        self.check_combo_doble = QCheckBox(
+            "Es combo / promo de 2 burritos (abre selección y personalización de 2 burritos)"
+        )
+        self.check_combo_doble.setChecked(False)
+        self.combo_categoria.currentTextChanged.connect(self._auto_marcar_combo_por_categoria)
 
         form.addRow("Nombre *:", self.edit_nombre)
         form.addRow("Categoría *:", cat_row)
@@ -88,6 +93,7 @@ class ProductDialog(QDialog):
         form.addRow("Descripción:", self.edit_descripcion)
         form.addRow("", self.check_activo)
         form.addRow("", self.check_proteina)
+        form.addRow("", self.check_combo_doble)
         main_lay.addLayout(form)
 
         # ----- Sección Receta / Ingredientes (crear + marcar + eliminar) -----
@@ -340,6 +346,12 @@ class ProductDialog(QDialog):
             QMessageBox.warning(self, "Error", f"No se pudo eliminar: {e}")
 
     # ------------------------------------------------------------------
+    def _auto_marcar_combo_por_categoria(self, cat_texto: str):
+        if self.product_id is None:
+            up = (cat_texto or "").upper()
+            if "COMBO" in up or "PROMO" in up:
+                self.check_combo_doble.setChecked(True)
+
     def _load_product(self):
         conn = get_connection()
         cur = conn.cursor()
@@ -358,6 +370,8 @@ class ProductDialog(QDialog):
         self.edit_descripcion.setText(p["descripcion"] or "")
         self.check_activo.setChecked(bool(p["activo"]))
         self.check_proteina.setChecked(bool(p["tiene_opcion_proteina"]))
+        es_cd = p["es_combo_doble"] if "es_combo_doble" in p.keys() else 0
+        self.check_combo_doble.setChecked(bool(es_cd))
 
         rec_ings = cur.execute(
             "SELECT ingredient_id FROM product_ingredients WHERE product_id=?", (self.product_id,)
@@ -382,6 +396,7 @@ class ProductDialog(QDialog):
         descripcion = self.edit_descripcion.toPlainText().strip()
         activo = 1 if self.check_activo.isChecked() else 0
         proteina = 1 if self.check_proteina.isChecked() else 0
+        combo_doble = 1 if self.check_combo_doble.isChecked() else 0
 
         conn = get_connection()
         cur = conn.cursor()
@@ -391,11 +406,11 @@ class ProductDialog(QDialog):
                     """
                     UPDATE products
                     SET nombre=?, category_id=?, precio_con_papas=?, precio_con_nachos=?,
-                        puntos=?, descripcion=?, activo=?, tiene_opcion_proteina=?
+                        puntos=?, descripcion=?, activo=?, tiene_opcion_proteina=?, es_combo_doble=?
                     WHERE id=?
                     """,
                     (nombre, cat_id, precio_papas, precio_nachos, puntos,
-                     descripcion, activo, proteina, self.product_id),
+                     descripcion, activo, proteina, combo_doble, self.product_id),
                 )
                 cur.execute("DELETE FROM product_ingredients WHERE product_id=?", (self.product_id,))
             else:
@@ -403,11 +418,11 @@ class ProductDialog(QDialog):
                     """
                     INSERT INTO products
                         (nombre, category_id, precio_con_papas, precio_con_nachos, puntos,
-                         descripcion, activo, tiene_opcion_proteina)
-                    VALUES (?,?,?,?,?,?,?,?)
+                         descripcion, activo, tiene_opcion_proteina, es_combo_doble)
+                    VALUES (?,?,?,?,?,?,?,?,?)
                     """,
                     (nombre, cat_id, precio_papas, precio_nachos, puntos,
-                     descripcion, activo, proteina),
+                     descripcion, activo, proteina, combo_doble),
                 )
                 self.product_id = cur.lastrowid
 
