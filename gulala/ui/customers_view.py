@@ -152,7 +152,7 @@ class CustomersView(QWidget):
         where = []
         busqueda = self.edit_buscar.text().strip()
         if busqueda:
-            where.append("(c.nombre LIKE ? OR c.dni LIKE ? OR COALESCE(c.whatsapp, '') LIKE ?)")
+            where.append("(c.nombre LIKE ? OR COALESCE(c.dni, '') LIKE ? OR COALESCE(c.whatsapp, '') LIKE ?)")
             params.extend([f"%{busqueda}%", f"%{busqueda}%", f"%{busqueda}%"])
         filtro = self.combo_filtro.currentText()
         if filtro == "Con puntos > 0":
@@ -196,10 +196,11 @@ class CustomersView(QWidget):
             item_nom = QTableWidgetItem(c["nombre"] or "")
             item_nom.setData(Qt.ItemDataRole.UserRole, c["id"])
             self.table.setItem(i, 0, item_nom)
-            self.table.setItem(i, 1, QTableWidgetItem(c["dni"] or ""))
+            self.table.setItem(i, 1, QTableWidgetItem(c["dni"] or "Sin DNI"))
             self.table.setItem(i, 2, QTableWidgetItem(c["whatsapp"] or "—"))
 
-            item_pts = QTableWidgetItem(str(c["puntos_acumulados"] or 0))
+            pts_txt = str(c["puntos_acumulados"] or 0) if (c["dni"] or "").strip() else "— (sin DNI)"
+            item_pts = QTableWidgetItem(pts_txt)
             item_pts.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.table.setItem(i, 3, item_pts)
 

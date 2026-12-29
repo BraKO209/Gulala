@@ -8,6 +8,7 @@ from ui.settings_ticket import TicketEditorWidget
 from ui.settings_delivery import DeliverySettingsWidget
 from ui.settings_printers import PrintersSettingsWidget
 from ui.settings_points import PointsSettingsWidget
+from ui.settings_shifts import ShiftsSettingsWidget
 from ui.settings_data import DataSettingsWidget
 
 
@@ -31,6 +32,7 @@ class SettingsView(QWidget):
         self.tab_printers = PrintersSettingsWidget()
         self.tab_delivery = DeliverySettingsWidget()
         self.tab_points = PointsSettingsWidget()
+        self.tab_shifts = ShiftsSettingsWidget()
         self.tab_data = DataSettingsWidget()
 
         for widget, icon_name, label in (
@@ -39,6 +41,7 @@ class SettingsView(QWidget):
             (self.tab_printers, "peeking", "Impresoras"),
             (self.tab_delivery, "sparkle_point", "Tarifas delivery"),
             (self.tab_points, "mas_burritos", "Reglas de puntos"),
+            (self.tab_shifts, "ventas", "Turnos por hora"),
             (self.tab_data, "historial", "Datos y respaldos"),
         ):
             p = get_icon_path(icon_name)
@@ -55,4 +58,5 @@ class SettingsView(QWidget):
         self.tab_delivery.recargar()
         self.tab_points.recargar()
         self.tab_printers.recargar()
+        self.tab_shifts.recargar()
         self.tab_data.recargar()

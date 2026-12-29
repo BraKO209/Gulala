@@ -82,7 +82,7 @@ class CustomerSelectDialog(QDialog):
                 """
                 SELECT id, nombre, dni, whatsapp, puntos_acumulados
                 FROM customers
-                WHERE dni LIKE ? OR nombre LIKE ?
+                WHERE COALESCE(dni, '') LIKE ? OR nombre LIKE ?
                 ORDER BY nombre
                 LIMIT 50
                 """,
@@ -100,9 +100,10 @@ class CustomerSelectDialog(QDialog):
             item_nombre = QTableWidgetItem(r["nombre"] or "")
             item_nombre.setData(Qt.ItemDataRole.UserRole, r["id"])
             self.table.setItem(i, 0, item_nombre)
-            self.table.setItem(i, 1, QTableWidgetItem(r["dni"] or ""))
+            self.table.setItem(i, 1, QTableWidgetItem(r["dni"] or "Sin DNI"))
             self.table.setItem(i, 2, QTableWidgetItem(r["whatsapp"] or "—"))
-            pts_item = QTableWidgetItem(str(r["puntos_acumulados"] or 0))
+            pts_txt = str(r["puntos_acumulados"] or 0) if (r["dni"] or "").strip() else "— (sin DNI)"
+            pts_item = QTableWidgetItem(pts_txt)
             pts_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.table.setItem(i, 3, pts_item)
             if select_id is not None and r["id"] == select_id:

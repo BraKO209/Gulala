@@ -1,20 +1,85 @@
+import hashlib
+import hmac
 import os
 from datetime import datetime
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFileDialog, QMessageBox, QFrame,
+    QFileDialog, QMessageBox, QFrame, QDialog, QLineEdit,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 
 from config import (
     COLOR_CREAM_LIGHT, COLOR_BORDER, COLOR_BORDER_STRONG,
-    COLOR_BROWN, COLOR_BROWN_MUTED, COLOR_ORANGE,
-    BTN_PRIMARY_QSS, BTN_SECONDARY_QSS, BTN_ACCENT_QSS,
+    COLOR_BROWN, COLOR_BROWN_MUTED, COLOR_ORANGE, COLOR_PELIGRO,
+    BTN_PRIMARY_QSS, BTN_SECONDARY_QSS, BTN_ACCENT_QSS, BTN_DANGER_OUTLINE_QSS,
 )
 from database.connection import (
     exportar_backup, restaurar_backup, obtener_resumen_datos,
+    limpiar_historial_ventas,
 )
+
+# Hash SHA-256 de la contraseña de administrador para vaciar historial
+_ADMIN_RESET_PASSWORD_HASH = "8f6158788fef794c4a869e467373a2df63451c2f7f17f88a69bf40520c41ce92"
+
+
+def verificar_contrasena_limpieza(contrasena: str) -> bool:
+    """Valida en tiempo constante la contraseña requerida para vaciar o borrar historial."""
+    digest = hashlib.sha256((contrasena or "").strip().encode("utf-8")).hexdigest()
+    return hmac.compare_digest(digest, _ADMIN_RESET_PASSWORD_HASH)
+
+
+def pedir_contrasena_jefe(parent, mensaje: str = "Ingresá la contraseña de administrador para continuar:") -> bool:
+    """Muestra un diálogo con campo oculto para autorizar operaciones sensibles de historial."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("Autorización de administrador")
+    dlg.setFixedWidth(360)
+
+    lay = QVBoxLayout(dlg)
+    lay.setContentsMargins(18, 16, 18, 16)
+    lay.setSpacing(12)
+
+    lbl = QLabel(mensaje)
+    lbl.setWordWrap(True)
+    lbl.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {COLOR_BROWN};")
+    lay.addWidget(lbl)
+
+    txt_pass = QLineEdit()
+    txt_pass.setEchoMode(QLineEdit.EchoMode.Password)
+    txt_pass.setPlaceholderText("Contraseña...")
+    lay.addWidget(txt_pass)
+
+    btns = QHBoxLayout()
+    btns.setSpacing(8)
+    btns.addStretch()
+
+    btn_cancel = QPushButton("Cancelar")
+    btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_cancel.setStyleSheet(BTN_SECONDARY_QSS)
+    btn_cancel.clicked.connect(dlg.reject)
+
+    btn_ok = QPushButton("Autorizar")
+    btn_ok.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn_ok.setStyleSheet(BTN_PRIMARY_QSS)
+    btn_ok.setDefault(True)
+    btn_ok.clicked.connect(dlg.accept)
+
+    btns.addWidget(btn_cancel)
+    btns.addWidget(btn_ok)
+    lay.addLayout(btns)
+
+    txt_pass.setFocus()
+    if dlg.exec() != QDialog.DialogCode.Accepted:
+        return False
+
+    if not verificar_contrasena_limpieza(txt_pass.text()):
+        QMessageBox.warning(
+            parent,
+            "Contraseña incorrecta",
+            "La contraseña ingresada es incorrecta. No se borraron datos.",
+        )
+        return False
+    return True
 
 
 class DataSettingsWidget(QWidget):
@@ -120,6 +185,56 @@ class DataSettingsWidget(QWidget):
         row2.addStretch()
         layout.addLayout(row2)
 
+        # Zona de limpieza de historial (conserva menú, precios, delivery y ajustes)
+        clean_card = QFrame()
+        clean_card.setStyleSheet(f"""
+            QFrame {{
+                background: #FFF5F5;
+                border: 1.5px solid #FECACA;
+                border-radius: 12px;
+            }}
+            QLabel {{
+                border: none;
+                background: transparent;
+            }}
+        """)
+        cl_lay = QVBoxLayout(clean_card)
+        cl_lay.setContentsMargins(16, 12, 16, 12)
+        cl_lay.setSpacing(8)
+
+        lbl_clean_title = QLabel("Limpiar historial de pruebas / reiniciar operaciones")
+        lbl_clean_title.setStyleSheet(f"font-size: 13px; font-weight: 800; color: {COLOR_PELIGRO};")
+        cl_lay.addWidget(lbl_clean_title)
+
+        lbl_clean_desc = QLabel(
+            "Borra las ventas registradas y reinicia la numeración de comandas a #0001. "
+            "Tus productos, ingredientes, precios, tarifas de delivery, logo y ajustes se conservan intactos. "
+            "Requiere contraseña de administrador."
+        )
+        lbl_clean_desc.setWordWrap(True)
+        lbl_clean_desc.setStyleSheet(f"font-size: 11.5px; color: {COLOR_BROWN_MUTED};")
+        cl_lay.addWidget(lbl_clean_desc)
+
+        row3 = QHBoxLayout()
+        row3.setSpacing(10)
+
+        btn_limpiar_ventas = QPushButton("Vaciar solo historial de ventas")
+        btn_limpiar_ventas.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_limpiar_ventas.setStyleSheet(BTN_DANGER_OUTLINE_QSS)
+        btn_limpiar_ventas.clicked.connect(lambda: self._confirmar_limpieza(incluir_clientes=False))
+
+        btn_limpiar_todo = QPushButton("Vaciar ventas y clientes")
+        btn_limpiar_todo.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_limpiar_todo.setStyleSheet(BTN_DANGER_OUTLINE_QSS)
+        btn_limpiar_todo.clicked.connect(lambda: self._confirmar_limpieza(incluir_clientes=True))
+
+        row3.addWidget(btn_limpiar_ventas)
+        row3.addWidget(btn_limpiar_todo)
+        row3.addStretch()
+        cl_lay.addLayout(row3)
+
+        layout.addWidget(clean_card)
+
         layout.addStretch()
         self._info = {}
         self.recargar()
@@ -207,3 +322,38 @@ class DataSettingsWidget(QWidget):
             )
         except Exception as exc:
             QMessageBox.critical(self, "Error al restaurar", f"No se pudo restaurar el respaldo:\n{exc}")
+
+    def _confirmar_limpieza(self, incluir_clientes: bool):
+        if not pedir_contrasena_jefe(self):
+            return
+
+        alcance = (
+            "TODO el historial de ventas Y todos los clientes registrados"
+            if incluir_clientes
+            else "TODO el historial de ventas (conservando los clientes)"
+        )
+        resp = QMessageBox.question(
+            self,
+            "Confirmar limpieza de datos",
+            f"¿Seguro que querés borrar {alcance}?\n\n"
+            "• La próxima comanda volverá a comenzar desde #0001.\n"
+            "• Tus productos, ingredientes, precios, delivery, logo y ajustes NO se borran.\n"
+            "• Antes de borrar, se guardará un respaldo preventivo automático.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if resp != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            limpiar_historial_ventas(incluir_clientes=incluir_clientes)
+            self.recargar()
+            self.datos_restaurados.emit()
+            QMessageBox.information(
+                self,
+                "Historial limpio",
+                "Se vaciaron los registros seleccionados correctamente. "
+                "El sistema quedó listo para registrar nuevas operaciones.",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Error al limpiar", f"No se pudo vaciar el historial:\n{exc}")

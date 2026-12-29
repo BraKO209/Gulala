@@ -31,6 +31,7 @@ DB_PATH = os.path.join(DATA_DIR, "gulala.db")
 LOGO_PATH = os.path.join(DATA_DIR, "logo_gulala.png") if IS_FROZEN else DEFAULT_LOGO_PATH
 PDF_BACKUP_DIR = os.path.join(DATA_DIR, "respaldos_pdf")
 BACKUPS_DIR = os.path.join(DATA_DIR, "backups")
+SHIFTS_ARCHIVE_DIR = os.path.join(DATA_DIR, "turnos_guardados")
 
 
 def get_icon_path(name: str) -> str:

@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QFrame
 from PyQt6.QtCore import Qt, QByteArray
 from PyQt6.QtGui import QPixmap
 
-from database.connection import get_connection
+from database.connection import get_connection, obtener_turno_actual
 from config import (
     APP_NAME, APP_SLOGAN, LOGO_PATH,
     COLOR_ORANGE, COLOR_YELLOW, COLOR_CREAM, COLOR_BROWN, COLOR_BROWN_DARK,
@@ -88,6 +88,12 @@ class HeaderWidget(QWidget):
         pill_lay.setContentsMargins(14, 6, 14, 6)
         pill_lay.setSpacing(14)
 
+        self.lbl_turno = QLabel("Turno")
+        self.lbl_turno.setStyleSheet(
+            f"font-size: 11.5px; font-weight: 900; color: #FFFFFF; background: {COLOR_ORANGE}; "
+            f"padding: 3px 9px; border-radius: 7px;"
+        )
+
         self.lbl_fecha = QLabel()
         self.lbl_fecha.setStyleSheet(
             f"font-size: 12px; font-weight: 700; color: {COLOR_CREAM}; background: transparent;"
@@ -96,7 +102,7 @@ class HeaderWidget(QWidget):
         sep1.setFixedSize(1, 22)
         sep1.setStyleSheet("background: rgba(253, 227, 207, 0.25); border: none;")
 
-        self.lbl_comandas_hoy = QLabel("0 ventas hoy")
+        self.lbl_comandas_hoy = QLabel("0 ventas turno")
         self.lbl_comandas_hoy.setStyleSheet(
             f"font-size: 12px; font-weight: 800; color: {COLOR_YELLOW}; background: transparent;"
         )
@@ -109,6 +115,7 @@ class HeaderWidget(QWidget):
             "font-size: 14px; font-weight: 900; color: #FFFFFF; background: transparent;"
         )
 
+        pill_lay.addWidget(self.lbl_turno)
         pill_lay.addWidget(self.lbl_fecha)
         pill_lay.addWidget(sep1)
         pill_lay.addWidget(self.lbl_comandas_hoy)
@@ -164,19 +171,21 @@ class HeaderWidget(QWidget):
         self._cargar_nombre_local()
 
     def actualizar_resumen(self):
-        """Actualiza automáticamente la fecha, cantidad de ventas y total del día."""
+        """Actualiza automáticamente el turno activo, fecha, cantidad de ventas y total del turno."""
         hoy = date.today()
         self.lbl_fecha.setText(hoy.strftime("%d/%m/%Y"))
         try:
+            turno = obtener_turno_actual()
+            self.lbl_turno.setText(f"{turno['nombre']} ({turno['horario']})")
             conn = get_connection()
             row = conn.execute(
-                "SELECT COUNT(*), IFNULL(SUM(total), 0) FROM orders WHERE fecha=? AND estado='pagada'",
-                (hoy.isoformat(),),
+                "SELECT COUNT(*), IFNULL(SUM(total), 0) FROM orders WHERE shift_key=? AND estado='pagada'",
+                (turno["shift_key"],),
             ).fetchone()
             conn.close()
             cant = row[0] if row else 0
             total = row[1] if row else 0
-            etiqueta = "venta hoy" if cant == 1 else "ventas hoy"
+            etiqueta = "venta turno" if cant == 1 else "ventas turno"
             self.lbl_comandas_hoy.setText(f"{cant} {etiqueta}")
             self.lbl_total_hoy.setText(format_money(total))
         except Exception:

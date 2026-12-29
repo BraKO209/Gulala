@@ -168,5 +168,17 @@ def seed_database():
         cur.execute("INSERT INTO settings (key, value) VALUES ('impresora_ticket','')")
         cur.execute("INSERT INTO settings (key, value) VALUES ('impresora_comanda','')")
 
+    # Turnos por hora predeterminados (editables en Ajustes -> Turnos)
+    cur.execute("SELECT COUNT(*) FROM shifts")
+    if cur.fetchone()[0] == 0:
+        cur.execute(
+            "INSERT INTO shifts (nombre, hora_inicio, hora_fin, activo) VALUES (?,?,?,1)",
+            ("Turno Mediodía", "10:00", "16:00"),
+        )
+        cur.execute(
+            "INSERT INTO shifts (nombre, hora_inicio, hora_fin, activo) VALUES (?,?,?,1)",
+            ("Turno Noche", "18:00", "02:00"),
+        )
+
     conn.commit()
     conn.close()
